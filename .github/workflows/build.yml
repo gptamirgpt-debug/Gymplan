@@ -99,9 +99,12 @@ jobs:
           package ir.amir.gymplan;
 
           import android.app.Activity;
+          import android.content.Intent;
+          import android.net.Uri;
           import android.os.Bundle;
           import android.view.WindowManager;
           import android.webkit.ValueCallback;
+          import android.webkit.WebChromeClient;
           import android.webkit.WebResourceRequest;
           import android.webkit.WebResourceResponse;
           import android.webkit.WebSettings;
@@ -112,9 +115,11 @@ jobs:
 
           public class MainActivity extends Activity {
 
+              private static final int REQ_FILE = 12;
               private static final String HOME = "https://appassets.androidplatform.net/assets/index.html";
 
               private WebView web;
+              private ValueCallback<Uri[]> fileCallback;
 
               @Override
               protected void onCreate(Bundle savedInstanceState) {
@@ -143,7 +148,35 @@ jobs:
                       }
                   });
 
+                  // Photo picker for adding old plans to the archive (gallery / files, no camera permission).
+                  web.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
+                                                       FileChooserParams params) {
+                          if (fileCallback != null) {
+                              fileCallback.onReceiveValue(null);
+                          }
+                          fileCallback = callback;
+                          try {
+                              startActivityForResult(params.createIntent(), REQ_FILE);
+                          } catch (Exception e) {
+                              fileCallback = null;
+                              return false;
+                          }
+                          return true;
+                      }
+                  });
+
                   web.loadUrl(HOME);
+              }
+
+              @Override
+              protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+                  super.onActivityResult(requestCode, resultCode, data);
+                  if (requestCode == REQ_FILE && fileCallback != null) {
+                      fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
+                      fileCallback = null;
+                  }
               }
 
               @Override
@@ -248,6 +281,14 @@ jobs:
           .menu button{border:0;background:transparent;color:var(--ink);text-align:right;padding:12px;font-size:14.5px;border-radius:8px;cursor:pointer}
           .menu button+button{border-top:1px solid var(--line);border-radius:0 0 8px 8px}
           .arch summary b{font-weight:800}
+          .arch img{display:block;max-width:100%;margin-top:8px;border-radius:8px;border:1px solid var(--line)}
+          .ahead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+          .dategrid{display:grid;grid-template-columns:1fr 1.7fr 1.2fr;gap:8px}
+          .sel{font:inherit;font-size:15px;font-weight:700;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 8px;min-height:46px;width:100%;min-width:0}
+          .thumbs{display:flex;gap:8px;flex-wrap:wrap}
+          .thumb{position:relative;width:96px;height:128px}
+          .thumb img{width:100%;height:100%;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+          .thumb .x{position:absolute;top:4px;left:4px;width:30px;height:30px;border-radius:50%;border:0;background:rgba(0,0,0,.7);color:#fff;font-size:18px;line-height:1;cursor:pointer}
           .dh{font-size:14px;margin:8px 0 0}
           .arch summary .muted{font-weight:400}
           .arch ol{list-style-type:persian}
@@ -360,6 +401,8 @@ jobs:
           <body>
           <div class="wrap" id="app"></div>
 
+          <input type="file" id="pick" accept="image/*" multiple hidden>
+
           <div class="dock" id="dock" data-state="idle">
             <div class="dock-in">
               <div class="ring">
@@ -422,8 +465,10 @@ jobs:
             try{localStorage.setItem(KEY,JSON.stringify(DB));return true}catch(e){return false}
           }
           function cur(){
-            for(var i=0;i<DB.programs.length;i++)if(DB.programs[i].id===DB.activeId)return DB.programs[i];
-            return DB.programs[0]||null;
+            var i;
+            for(i=0;i<DB.programs.length;i++)if(DB.programs[i].id===DB.activeId&&DB.programs[i].days.length)return DB.programs[i];
+            for(i=0;i<DB.programs.length;i++)if(DB.programs[i].days.length)return DB.programs[i];
+            return null;
           }
           function curDay(){
             var p=cur();
@@ -496,6 +541,43 @@ jobs:
             return {t:fa(d.length)+' روز و '+fa(n)+' حرکت شناسایی شد.',cls:'ok'};
           }
 
+          /* ---------- Persian dates ---------- */
+          var MONTHS=['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
+          function g2j(ms){
+            var o={};
+            new Intl.DateTimeFormat('en-u-ca-persian',{year:'numeric',month:'numeric',day:'numeric',timeZone:'UTC'}).formatToParts(new Date(ms)).forEach(function(p){if(p.type!=='literal')o[p.type]=parseInt(p.value,10)});
+            return {y:o.year||o.relatedYear,m:o.month,d:o.day};
+          }
+          function j2g(jy,jm,jd){
+            jy+=1595;
+            var days=-355668+(365*jy)+(Math.floor(jy/33))*8+Math.floor(((jy%33)+3)/4)+jd+((jm<7)?(jm-1)*31:((jm-7)*30)+186);
+            var gy=400*Math.floor(days/146097);days%=146097;
+            if(days>36524){gy+=100*Math.floor(--days/36524);days%=36524;if(days>=365)days++}
+            gy+=4*Math.floor(days/1461);days%=1461;
+            if(days>365){gy+=Math.floor((days-1)/365);days=(days-1)%365}
+            var gd=days+1,leap=(gy%4===0&&gy%100!==0)||gy%400===0;
+            var sal=[0,31,leap?29:28,31,30,31,30,31,31,30,31,30,31],gm;
+            for(gm=0;gm<13&&gd>sal[gm];gm++)gd-=sal[gm];
+            return [gy,gm,gd];
+          }
+          function toMs(d){var g=j2g(d.y,d.m,d.d);return Date.UTC(g[0],g[1]-1,g[2],12)}
+          function fixDay(d){
+            for(var k=0;k<4;k++){var r=g2j(toMs(d));if(r.y===d.y&&r.m===d.m&&r.d===d.d)return d;d.d--}
+            return d;
+          }
+          function todayJ(){var n=new Date();return g2j(Date.UTC(n.getFullYear(),n.getMonth(),n.getDate(),12))}
+          function monthOf(d){return MONTHS[d.m-1]+' '+fa(d.y)}
+          function dateHtml(key,d){
+            var cy=todayJ().y,i,h='<div class="fld"><span>تاریخ</span><div class="dategrid">';
+            h+='<select class="sel" id="'+key+'-d" data-dp="'+key+'" data-part="d" aria-label="روز">';
+            for(i=1;i<=31;i++)h+='<option value="'+i+'"'+(i===d.d?' selected':'')+'>'+fa(i)+'</option>';
+            h+='</select><select class="sel" id="'+key+'-m" data-dp="'+key+'" data-part="m" aria-label="ماه">';
+            for(i=1;i<=12;i++)h+='<option value="'+i+'"'+(i===d.m?' selected':'')+'>'+MONTHS[i-1]+'</option>';
+            h+='</select><select class="sel" id="'+key+'-y" data-dp="'+key+'" data-part="y" aria-label="سال">';
+            for(i=cy+1;i>=1395;i--)h+='<option value="'+i+'"'+(i===d.y?' selected':'')+'>'+fa(i)+'</option>';
+            return h+'</select></div></div>';
+          }
+
           /* ---------- state ---------- */
           var view='train';
           var menu=false;
@@ -503,7 +585,9 @@ jobs:
           var armed='';
           var armT=0;
           var DRAFT=freshDraft();
-          function freshDraft(){return {name:monthName(Date.now()),text:'',msg:''}}
+          function freshDraft(){return {name:'',d:todayJ(),text:'',msg:''}}
+          var OLD=freshOld();
+          function freshOld(){return {name:'',d:todayJ(),photos:[],msg:''}}
           var app=$('app');
 
           function arm(k){
@@ -592,24 +676,44 @@ jobs:
             return h;
           }
 
-          function countInfo(p){var n=0;p.days.forEach(function(d){n+=d.items.length});return fa(p.days.length)+' روز، '+fa(n)+' حرکت'}
+          function countInfo(p){
+            var n=0,a=[];p.days.forEach(function(d){n+=d.items.length});
+            if(p.days.length)a.push(fa(p.days.length)+' روز، '+fa(n)+' حرکت');
+            if(p.photos&&p.photos.length)a.push(fa(p.photos.length)+' عکس');
+            return a.join('، ');
+          }
           function range(p){return pdate(p.created)+(p.archived?' تا '+pdate(p.archived):'')}
 
           function archiveHtml(){
             var arch=archiveList();
-            var h='<button type="button" class="btn alt small" data-act="back" style="align-self:flex-start">بازگشت</button><h2>بایگانی برنامه‌ها</h2>';
-            if(!arch.length)return h+'<p class="lead">هنوز برنامه‌ای در بایگانی نیست. وقتی برنامه‌ی جدید بسازی، برنامه‌ی فعلی اینجا می‌ماند.</p>';
+            var h='<div class="ahead"><button type="button" class="btn alt small" data-act="back">بازگشت</button><button type="button" class="btn small" data-act="addold">+ افزودن برنامه‌ی قدیمی</button></div><h2>بایگانی برنامه‌ها</h2>';
+            if(!arch.length)return h+'<p class="lead">هنوز برنامه‌ای در بایگانی نیست. وقتی برنامه‌ی جدید بسازی، برنامه‌ی فعلی اینجا می‌ماند. با دکمه‌ی «+» هم می‌توانی عکس برنامه‌های قدیمی را با تاریخ اضافه کنی.</p>';
             arch.forEach(function(p){
               h+='<details class="daybox arch"><summary><b>'+esc(p.name)+'</b><br><span class="muted">'+range(p)+' · '+countInfo(p)+'</span></summary>';
+              (p.photos||[]).forEach(function(ph,i){h+='<img src="'+ph+'" alt="عکس '+fa(i+1)+' از '+esc(p.name)+'">'});
               p.days.forEach(function(d,i){
                 h+='<h3 class="dh">روز '+fa(i+1)+': '+esc(d.name)+'</h3><ol>';
                 d.items.forEach(function(it){h+='<li><b>'+esc(it.n)+'</b> — '+fa(it.sets)+'×'+repsText(it)+'</li>'});
                 h+='</ol>';
               });
-              h+='<div class="row" style="margin-top:10px"><button type="button" class="btn alt small" data-act="activate" data-id="'+p.id+'">فعال‌سازی</button>'+
+              h+='<div class="row" style="margin-top:10px">'+(p.days.length?'<button type="button" class="btn alt small" data-act="activate" data-id="'+p.id+'">فعال‌سازی</button>':'')+
                 '<button type="button" class="btn alt small" data-act="delP" data-id="'+p.id+'">حذف</button></div></details>';
             });
             return h;
+          }
+          function oldHtml(){
+            var h='<button type="button" class="btn alt small" data-act="archive" style="align-self:flex-start">بازگشت</button><section class="panel"><h2>افزودن برنامه‌ی قدیمی</h2>'+
+              '<p class="lead">عکس برگه را با تاریخ همان برنامه ثبت کن تا بعداً در بایگانی ببینی.</p>'+
+              dateHtml('old',OLD.d)+
+              '<label class="fld">نام برنامه (اختیاری)<input type="text" id="oname" placeholder="'+esc(monthOf(OLD.d))+'" value="'+esc(OLD.name)+'"></label>'+
+              '<div class="row"><button type="button" class="btn alt" data-act="pickOld">'+(OLD.photos.length?'افزودن عکس دیگر ('+fa(OLD.photos.length)+' از ۳)':'انتخاب عکس (تا ۳ عکس)')+'</button></div>';
+            if(OLD.photos.length){
+              h+='<div class="thumbs">';
+              OLD.photos.forEach(function(ph,i){h+='<div class="thumb"><img src="'+ph+'" alt="عکس '+fa(i+1)+'"><button type="button" class="x" data-act="rmOld" data-i="'+i+'" aria-label="حذف عکس '+fa(i+1)+'">×</button></div>'});
+              h+='</div>';
+            }
+            if(OLD.msg)h+='<p class="info'+(/آماده|کافی|حداقل|حداکثر/.test(OLD.msg)?' err':'')+'">'+esc(OLD.msg)+'</p>';
+            return h+'<div class="row"><button type="button" class="btn" data-act="saveOld">ثبت</button></div></section>';
           }
 
           var HELP='روز ۱: سینه و زیربغل\nقفسه سینه دستگاه ۴×۱۰+۱۰\nبالاسینه هالتر / قفسه دمبل ۳×۱۲+۱۰\nپرس سینه دمبل ۴×۸\n\nروز ۲: شانه\nپرس سرشانه دمبل ۳×۱۰';
@@ -617,7 +721,7 @@ jobs:
             var D=DRAFT,info=planInfo(D.text);
             return '<button type="button" class="btn alt small" data-act="back" style="align-self:flex-start">بازگشت</button><section class="panel"><h2>برنامه‌ی جدید</h2>'+
               '<p class="lead">'+(cur()?'با ساخته شدن برنامه‌ی جدید، برنامه‌ی «'+esc(cur().name)+'» با همه‌ی حرکت‌ها در بایگانی می‌ماند.':'حرکت‌های برنامه‌ات را در کادر پایین بنویس.')+'</p>'+
-              '<label class="fld">نام برنامه<input type="text" id="nname" value="'+esc(D.name)+'"></label>'+
+              dateHtml('new',D.d)+'<label class="fld">نام برنامه (اختیاری)<input type="text" id="nname" placeholder="'+esc(monthOf(D.d))+'" value="'+esc(D.name)+'"></label>'+
               '<label class="fld">حرکت‌ها<textarea id="ntext" placeholder="روز ۱: سینه&#10;پرس سینه دمبل ۴×۱۰">'+esc(D.text)+'</textarea></label>'+
               '<p class="info '+info.cls+'" id="ninfo">'+info.t+'</p>'+(D.msg?'<p class="info err">'+esc(D.msg)+'</p>':'')+
               '<details><summary>قالب نوشتن برنامه</summary><pre>'+esc(HELP)+'</pre><p class="lead">هر خط یک حرکت است: نام، بعد ست×تکرار. علامت / بین دو حرکت یعنی سوپرست. ۱۰+۱۰ یعنی دو حالت پشت‌سر هم. هر خط «روز N: نام» یک روز جدید شروع می‌کند. استراحت هر حرکت خودکار حدس زده می‌شود و بعداً در حالت ویرایش قابل تغییر است.</p></details>'+
@@ -633,6 +737,7 @@ jobs:
             var h=headerHtml();
             if(view==='train')h+=trainHtml();
             else if(view==='archive')h+=archiveHtml();
+            else if(view==='addold')h+=oldHtml();
             else if(view==='new')h+=newHtml();
             app.innerHTML=h;
             syncDock();
@@ -703,10 +808,10 @@ jobs:
           document.addEventListener('visibilitychange',function(){if(!document.hidden)tick()});
 
           /* ---------- actions ---------- */
-          function newProgram(name,days){
+          function newProgram(name,days,created){
             var now=Date.now(),old=cur();
-            if(old&&!old.archived)old.archived=now;
-            var np={id:'p'+now,name:name,created:now,archived:null,days:days};
+            if(old&&!old.archived)old.archived=created;
+            var np={id:'p'+now,name:name,created:created,archived:null,photos:[],days:days};
             DB.programs.push(np);DB.activeId=np.id;DB.dayIx=0;
           }
           function go(v){view=v;armed='';window.scrollTo(0,0);render()}
@@ -720,6 +825,17 @@ jobs:
             switch(a){
               case 'new':DRAFT=freshDraft();go('new');return;
               case 'archive':go('archive');return;
+              case 'addold':OLD=freshOld();go('addold');return;
+              case 'pickOld':
+                if(OLD.photos.length>=3){OLD.msg='حداکثر سه عکس برای هر برنامه.';render();return}
+                $('pick').click();return;
+              case 'rmOld':OLD.photos.splice(i,1);OLD.msg='';render();return;
+              case 'saveOld':{
+                if(!OLD.photos.length){OLD.msg='حداقل یک عکس انتخاب کن.';render();return}
+                var entry={id:'p'+Date.now(),name:(OLD.name||'').trim()||monthOf(OLD.d),created:toMs(OLD.d),archived:null,photos:OLD.photos.slice(),days:[]};
+                DB.programs.push(entry);
+                if(!save()){DB.programs.pop();OLD.msg='حافظه‌ی گوشی برای این عکس‌ها کافی نیست. عکس کمتر بگذار یا از بایگانی چیزی پاک کن.';render();return}
+                OLD=freshOld();go('archive');return}
               case 'back':go('train');return;
               case 'day':DB.dayIx=i;stopRest();save();render();return;
               case 'mode':DB.mode=t.dataset.m;save();render();return;
@@ -759,8 +875,8 @@ jobs:
               case 'make':{
                 var days=parsePlan(DRAFT.text);
                 if(!days.length){DRAFT.msg='حداقل یک حرکت لازم است. هر خط را به شکل «نام حرکت ۴×۱۰» بنویس.';render();return}
-                var nm=(DRAFT.name||'').trim()||monthName(Date.now());
-                newProgram(nm,days);
+                var nm=(DRAFT.name||'').trim()||monthOf(DRAFT.d);
+                newProgram(nm,days,toMs(DRAFT.d));
                 DRAFT=freshDraft();edit=false;stopRest();save();
                 go('train');return}
               case 'activate':{
@@ -774,7 +890,11 @@ jobs:
             }
           });
           app.addEventListener('change',function(e){
-            var el=e.target,f=el.getAttribute('data-f');
+            var el=e.target,f=el.getAttribute('data-f'),dp=el.getAttribute('data-dp');
+            if(dp){
+              var st=dp==='new'?DRAFT.d:OLD.d;
+              st[el.getAttribute('data-part')]=parseInt(el.value,10);fixDay(st);render();return;
+            }
             if(el.id==='dn'){curDay().name=el.value.trim()||curDay().name;save();render();return}
             if(!f)return;
             var i=+el.getAttribute('data-i'),it=items()[i],v=el.value;
@@ -791,6 +911,7 @@ jobs:
           app.addEventListener('input',function(e){
             var el=e.target;
             if(el.id==='nname'){DRAFT.name=el.value}
+            else if(el.id==='oname'){OLD.name=el.value}
             else if(el.id==='ntext'){
               DRAFT.text=el.value;
               var inf=planInfo(el.value),box=$('ninfo');
@@ -798,9 +919,37 @@ jobs:
             }
           });
 
+          function toJpeg(src,maxSide,q){
+            return new Promise(function(res){
+              var im=new Image();
+              im.onload=function(){
+                var w=im.naturalWidth,h=im.naturalHeight,k=Math.min(1,maxSide/Math.max(w,h));
+                var c=document.createElement('canvas');
+                c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));
+                c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+                res(c.toDataURL('image/jpeg',q));
+              };
+              im.onerror=function(){res(null)};
+              im.src=src;
+            });
+          }
+          $('pick').addEventListener('change',function(){
+            var files=Array.prototype.slice.call(this.files||[]).slice(0,Math.max(0,3-OLD.photos.length));
+            this.value='';
+            if(!files.length)return;
+            OLD.msg='در حال آماده‌سازی عکس…';if(view==='addold')render();
+            files.reduce(function(p,f){
+              return p.then(function(){
+                var url=URL.createObjectURL(f);
+                return toJpeg(url,1100,0.65).then(function(j){try{URL.revokeObjectURL(url)}catch(e){}if(j)OLD.photos.push(j)});
+              });
+            },Promise.resolve()).then(function(){OLD.msg='';if(view==='addold')render()});
+          });
+
           window.__back=function(){
             if(menu){menu=false;render();return true}
             if(view==='train')return false;
+            if(view==='addold'){go('archive');return true}
             go('train');return true;
           };
 
