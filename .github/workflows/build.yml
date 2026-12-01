@@ -71,10 +71,7 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-              <uses-permission android:name="android.permission.INTERNET" />
-              <uses-permission android:name="android.permission.CAMERA" />
               <uses-permission android:name="android.permission.VIBRATE" />
-              <uses-feature android:name="android.hardware.camera" android:required="false" />
 
               <application
                   android:allowBackup="true"
@@ -101,16 +98,10 @@ jobs:
           cat > src/main/java/ir/amir/gymplan/MainActivity.java <<'__GYM_EOF__'
           package ir.amir.gymplan;
 
-          import android.Manifest;
           import android.app.Activity;
-          import android.content.Intent;
-          import android.content.pm.PackageManager;
-          import android.net.Uri;
           import android.os.Bundle;
           import android.view.WindowManager;
-          import android.webkit.PermissionRequest;
           import android.webkit.ValueCallback;
-          import android.webkit.WebChromeClient;
           import android.webkit.WebResourceRequest;
           import android.webkit.WebResourceResponse;
           import android.webkit.WebSettings;
@@ -121,13 +112,9 @@ jobs:
 
           public class MainActivity extends Activity {
 
-              private static final int REQ_CAMERA = 11;
-              private static final int REQ_FILE = 12;
               private static final String HOME = "https://appassets.androidplatform.net/assets/index.html";
 
               private WebView web;
-              private ValueCallback<Uri[]> fileCallback;
-              private PermissionRequest pendingRequest;
 
               @Override
               protected void onCreate(Bundle savedInstanceState) {
@@ -156,73 +143,7 @@ jobs:
                       }
                   });
 
-                  web.setWebChromeClient(new WebChromeClient() {
-                      @Override
-                      public void onPermissionRequest(final PermissionRequest request) {
-                          runOnUiThread(new Runnable() {
-                              @Override
-                              public void run() {
-                                  boolean wantsCamera = false;
-                                  for (String r : request.getResources()) {
-                                      if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) {
-                                          wantsCamera = true;
-                                      }
-                                  }
-                                  if (!wantsCamera) {
-                                      request.deny();
-                                      return;
-                                  }
-                                  if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                                      request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
-                                  } else {
-                                      pendingRequest = request;
-                                      requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_CAMERA);
-                                  }
-                              }
-                          });
-                      }
-
-                      @Override
-                      public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
-                                                       FileChooserParams params) {
-                          if (fileCallback != null) {
-                              fileCallback.onReceiveValue(null);
-                          }
-                          fileCallback = callback;
-                          try {
-                              startActivityForResult(params.createIntent(), REQ_FILE);
-                          } catch (Exception e) {
-                              fileCallback = null;
-                              return false;
-                          }
-                          return true;
-                      }
-                  });
-
                   web.loadUrl(HOME);
-              }
-
-              @Override
-              public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
-                  super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-                  if (requestCode == REQ_CAMERA && pendingRequest != null) {
-                      boolean ok = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
-                      if (ok) {
-                          pendingRequest.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
-                      } else {
-                          pendingRequest.deny();
-                      }
-                      pendingRequest = null;
-                  }
-              }
-
-              @Override
-              protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-                  super.onActivityResult(requestCode, resultCode, data);
-                  if (requestCode == REQ_FILE && fileCallback != null) {
-                      fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
-                      fileCallback = null;
-                  }
               }
 
               @Override
@@ -320,10 +241,16 @@ jobs:
           p{margin:0}
           .lead,.muted{color:var(--muted);font-size:13.5px}
 
-          .nav{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface)}
-          .nav button{border:0;background:transparent;color:var(--muted);padding:9px 6px;font-size:14px;font-weight:700;cursor:pointer}
-          .nav button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
-
+          .top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+          .menuwrap{position:relative;flex:none}
+          .menubtn{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:22px;line-height:1;cursor:pointer}
+          .menu{position:absolute;top:50px;left:0;z-index:8;min-width:210px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.2);padding:6px;display:flex;flex-direction:column}
+          .menu button{border:0;background:transparent;color:var(--ink);text-align:right;padding:12px;font-size:14.5px;border-radius:8px;cursor:pointer}
+          .menu button+button{border-top:1px solid var(--line);border-radius:0 0 8px 8px}
+          .arch summary b{font-weight:800}
+          .dh{font-size:14px;margin:8px 0 0}
+          .arch summary .muted{font-weight:400}
+          .arch ol{list-style-type:persian}
           .tabs{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}
           .tab{flex:none;min-width:96px;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:10px;padding:8px 10px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:58px;line-height:1.45;font-size:14px;font-weight:700}
           .tab small{font-size:11.5px;font-weight:400;color:var(--muted);text-align:center;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -385,20 +312,10 @@ jobs:
           .edit-tools{display:flex;flex-wrap:wrap;gap:6px}
           .dayedit{display:flex;flex-direction:column;gap:8px}
 
-          .pcard{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;gap:12px;align-items:flex-start}
-          .pcard.on{border-color:var(--accent)}
-          .pcard img{width:64px;height:84px;object-fit:cover;border-radius:8px;border:1px solid var(--line);flex:none}
-          .pbody{min-width:0;flex:1;display:flex;flex-direction:column;gap:6px}
-          .pbody h3{font-size:16px}
-          .shot{max-width:100%;max-height:260px;border-radius:10px;border:1px solid var(--line);object-fit:contain;align-self:center}
           .daybox{border:1px solid var(--line);border-radius:10px;padding:8px 12px}
           .daybox summary{cursor:pointer;font-weight:700}
           .daybox ol{margin:6px 0 2px;padding-inline-start:22px;color:var(--muted);font-size:13.5px}
           .daybox li b{color:var(--ink);font-weight:500}
-          .thumbs{display:flex;gap:8px;flex-wrap:wrap}
-          .thumb{position:relative;width:96px;height:128px}
-          .thumb img{width:100%;height:100%;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
-          .thumb .x{position:absolute;top:4px;left:4px;width:30px;height:30px;border-radius:50%;border:0;background:rgba(0,0,0,.7);color:#fff;font-size:18px;line-height:1;cursor:pointer}
           .info{font-size:13px;color:var(--muted)}
           .info.err{color:var(--danger)}
           .info.ok{color:var(--ok)}
@@ -411,13 +328,6 @@ jobs:
           td:last-child{white-space:nowrap;font-weight:700}
           .tw{overflow-x:auto}
 
-          .cam{position:fixed;inset:0;z-index:20;background:#000;display:flex;flex-direction:column}
-          .cam video{flex:1;min-height:0;width:100%;object-fit:contain;background:#000}
-          .cam-bar{display:flex;gap:10px;justify-content:center;padding:14px 16px calc(14px + env(safe-area-inset-bottom,0px));background:#000}
-          .cam-bar button{min-width:120px}
-          .cam .shutter{background:#fff;color:#000}
-          .cam .cancel{color:#fff;border-color:#666}
-          .cam-msg{color:#fff;text-align:center;padding:10px 16px;font-size:14px}
 
           .dock{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -6px 20px rgba(0,0,0,.12);
             padding:10px max(16px,env(safe-area-inset-right,0px)) calc(10px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
@@ -449,17 +359,6 @@ jobs:
           </head>
           <body>
           <div class="wrap" id="app"></div>
-
-          <div class="cam" id="cam" hidden>
-            <div class="cam-msg" id="cam-msg">برگه را کامل و صاف داخل کادر بگیر.</div>
-            <video id="cam-v" autoplay playsinline muted></video>
-            <div class="cam-bar">
-              <button type="button" class="btn alt cancel" id="cam-x">بستن</button>
-              <button type="button" class="btn shutter" id="cam-go">عکس بگیر</button>
-            </div>
-          </div>
-
-          <input type="file" id="pick" accept="image/*" hidden>
 
           <div class="dock" id="dock" data-state="idle">
             <div class="dock-in">
@@ -520,15 +419,7 @@ jobs:
           }
           var DB=load();
           function save(){
-            for(var tries=0;tries<50;tries++){
-              try{localStorage.setItem(KEY,JSON.stringify(DB));return true}catch(e){
-                var drop=null;
-                DB.programs.slice().sort(function(a,b){return a.created-b.created}).some(function(p){if(p.photos&&p.photos.length){drop=p;return true}});
-                if(!drop)return false;
-                drop.photos=[];
-              }
-            }
-            return false;
+            try{localStorage.setItem(KEY,JSON.stringify(DB));return true}catch(e){return false}
           }
           function cur(){
             for(var i=0;i<DB.programs.length;i++)if(DB.programs[i].id===DB.activeId)return DB.programs[i];
@@ -607,30 +498,40 @@ jobs:
 
           /* ---------- state ---------- */
           var view='train';
+          var menu=false;
           var edit=false;
           var armed='';
           var armT=0;
           var DRAFT=freshDraft();
-          function freshDraft(){return {name:monthName(Date.now()),text:'',photos:[],busy:false,msg:'',err:false}}
+          function freshDraft(){return {name:monthName(Date.now()),text:'',msg:''}}
           var app=$('app');
 
           function arm(k){
             if(armed===k)return true;
             armed=k;clearTimeout(armT);
-            armT=setTimeout(function(){armed='';render()},4000);
+            armT=setTimeout(function(){
+              armed='';
+              if(view==='archive'){Array.prototype.forEach.call(document.querySelectorAll('[data-act=delP]'),function(b){b.textContent='حذف'})}
+              else render();
+            },4000);
             return false;
           }
 
           /* ---------- views ---------- */
+          function archiveList(){
+            var a=cur();
+            return DB.programs.filter(function(p){return !a||p.id!==a.id}).sort(function(x,y){return y.created-x.created});
+          }
           function headerHtml(){
-            var p=cur();
-            return '<header><div class="brand">AMIRSET</div><h1>'+esc(p?p.name:'AmirSet')+'</h1></header>'+
-              '<nav class="nav" aria-label="بخش‌ها"><button type="button" data-act="nav" data-v="train" aria-pressed="'+(view==='train')+'">تمرین</button>'+
-              '<button type="button" data-act="nav" data-v="programs" aria-pressed="'+(view!=='train')+'">برنامه‌ها</button></nav>';
+            var p=cur(),n=archiveList().length;
+            return '<header class="top"><div><div class="brand">AMIRSET</div><h1>'+esc(p?p.name:'AmirSet')+'</h1></div>'+
+              '<div class="menuwrap"><button type="button" class="menubtn" data-act="menu" aria-label="منو" aria-expanded="'+menu+'">⋯</button>'+
+              (menu?'<div class="menu" role="menu"><button type="button" role="menuitem" data-act="new">برنامه‌ی جدید</button><button type="button" role="menuitem" data-act="archive">بایگانی برنامه‌ها ('+fa(n)+')</button></div>':'')+
+              '</div></header>';
           }
 
           function emptyHtml(){
-            return '<section class="panel"><h2>هنوز برنامه‌ای نداری</h2><p class="lead">برگه‌ی برنامه‌ی باشگاهت را عکس بگیر (تا سه عکس) یا حرکت‌ها را تایپ کن. بعد از ساخت برنامه، هر ست یک دکمه دارد و با زدنش تایمر استراحت شروع می‌شود.</p><button type="button" class="btn" data-act="new">ساخت اولین برنامه</button></section>';
+            return '<section class="panel"><h2>هنوز برنامه‌ای نداری</h2><p class="lead">حرکت‌های برنامه‌ی باشگاهت را تایپ کن. بعد از ساخت برنامه، هر ست یک دکمه دارد و با زدنش تایمر استراحت شروع می‌شود.</p><button type="button" class="btn" data-act="new">ساخت اولین برنامه</button></section>';
           }
           function trainHtml(){
             if(!cur())return emptyHtml();
@@ -694,60 +595,33 @@ jobs:
           function countInfo(p){var n=0;p.days.forEach(function(d){n+=d.items.length});return fa(p.days.length)+' روز، '+fa(n)+' حرکت'}
           function range(p){return pdate(p.created)+(p.archived?' تا '+pdate(p.archived):'')}
 
-          function programsHtml(){
-            var h='<button type="button" class="btn" data-act="new">برنامه‌ی جدید</button>';
-            var a=cur();
-            if(a)h+='<h2>برنامه‌ی فعال</h2>'+pcard(a,true);
-            var arch=DB.programs.filter(function(p){return !a||p.id!==a.id}).sort(function(x,y){return y.created-x.created});
-            h+='<h2>آرشیو</h2>';
-            if(!arch.length)h+='<p class="lead">وقتی برنامه‌ی جدید بسازی، برنامه‌ی قبلی اینجا ذخیره می‌شود.</p>';
-            arch.forEach(function(p){h+=pcard(p,false)});
-            h+='<section class="panel"><h2>خواندن عکس با هوش مصنوعی</h2>'+
-              '<p class="lead">برای خواندن خودکار عکس برگه به یک کلید API از Anthropic نیاز داری. کلید فقط روی همین گوشی می‌ماند و هزینه‌ی هر عکس از حساب API خودت کم می‌شود. بدون کلید هم می‌توانی برنامه را تایپ کنی.</p>'+
-              '<label class="fld">کلید API<input type="password" id="akey" dir="ltr" autocomplete="off" placeholder="sk-ant-..." value="'+esc(DB.apiKey||'')+'"></label>'+
-              '<div class="row"><button type="button" class="btn alt" data-act="saveKey">ذخیره‌ی کلید</button></div><p class="info" id="kinfo">'+(DB.apiKey?'کلید ذخیره شده است.':'کلیدی ذخیره نشده است.')+'</p></section>';
-            return h;
-          }
-          function pcard(p,on){
-            var h='<div class="pcard'+(on?' on':'')+'">'+(p.photos&&p.photos.length?'<img src="'+p.photos[0]+'" alt="عکس برگه">':'')+
-              '<div class="pbody"><h3>'+esc(p.name)+(on?' <span class="chip on">فعال</span>':'')+'</h3><p class="muted">'+range(p)+' · '+countInfo(p)+'</p><div class="row">'+
-              '<button type="button" class="btn alt small" data-act="viewP" data-id="'+p.id+'">مشاهده</button>';
-            if(!on)h+='<button type="button" class="btn alt small" data-act="activate" data-id="'+p.id+'">فعال‌سازی</button>'+
-              '<button type="button" class="btn small '+(armed==='p'+p.id?'danger':'alt')+'" data-act="delP" data-id="'+p.id+'">'+(armed==='p'+p.id?'برای حذف دوباره بزن':'حذف')+'</button>';
-            return h+'</div></div></div>';
-          }
-
-          function viewHtml(id){
-            var p=null;DB.programs.forEach(function(x){if(x.id===id)p=x});
-            if(!p)return '<p class="lead">این برنامه پیدا نشد.</p>';
-            var h='<button type="button" class="btn alt small" data-act="back" style="align-self:flex-start">بازگشت</button><section class="panel"><h2>'+esc(p.name)+'</h2><p class="muted">'+range(p)+' · '+countInfo(p)+'</p>';
-            (p.photos||[]).forEach(function(ph,i){h+='<img class="shot" src="'+ph+'" alt="عکس برگه '+fa(i+1)+'">'});
-            p.days.forEach(function(d,i){
-              h+='<details class="daybox"'+(i===0?' open':'')+'><summary>روز '+fa(i+1)+': '+esc(d.name)+'</summary><ol>';
-              d.items.forEach(function(it){h+='<li><b>'+esc(it.n)+'</b> — '+fa(it.sets)+'×'+repsText(it)+'</li>'});
-              h+='</ol></details>';
+          function archiveHtml(){
+            var arch=archiveList();
+            var h='<button type="button" class="btn alt small" data-act="back" style="align-self:flex-start">بازگشت</button><h2>بایگانی برنامه‌ها</h2>';
+            if(!arch.length)return h+'<p class="lead">هنوز برنامه‌ای در بایگانی نیست. وقتی برنامه‌ی جدید بسازی، برنامه‌ی فعلی اینجا می‌ماند.</p>';
+            arch.forEach(function(p){
+              h+='<details class="daybox arch"><summary><b>'+esc(p.name)+'</b><br><span class="muted">'+range(p)+' · '+countInfo(p)+'</span></summary>';
+              p.days.forEach(function(d,i){
+                h+='<h3 class="dh">روز '+fa(i+1)+': '+esc(d.name)+'</h3><ol>';
+                d.items.forEach(function(it){h+='<li><b>'+esc(it.n)+'</b> — '+fa(it.sets)+'×'+repsText(it)+'</li>'});
+                h+='</ol>';
+              });
+              h+='<div class="row" style="margin-top:10px"><button type="button" class="btn alt small" data-act="activate" data-id="'+p.id+'">فعال‌سازی</button>'+
+                '<button type="button" class="btn alt small" data-act="delP" data-id="'+p.id+'">حذف</button></div></details>';
             });
-            return h+'</section>';
+            return h;
           }
 
           var HELP='روز ۱: سینه و زیربغل\nقفسه سینه دستگاه ۴×۱۰+۱۰\nبالاسینه هالتر / قفسه دمبل ۳×۱۲+۱۰\nپرس سینه دمبل ۴×۸\n\nروز ۲: شانه\nپرس سرشانه دمبل ۳×۱۰';
           function newHtml(){
             var D=DRAFT,info=planInfo(D.text);
-            var h='<button type="button" class="btn alt small" data-act="back" style="align-self:flex-start">بازگشت</button><section class="panel"><h2>برنامه‌ی جدید</h2>'+
-              '<p class="lead">'+(cur()?'با ساخته شدن برنامه‌ی جدید، برنامه‌ی «'+esc(cur().name)+'» با همه‌ی حرکت‌ها در آرشیو می‌ماند.':'برگه‌ات را عکس بگیر (تا سه عکس) یا حرکت‌ها را در کادر پایین تایپ کن.')+'</p>'+
+            return '<button type="button" class="btn alt small" data-act="back" style="align-self:flex-start">بازگشت</button><section class="panel"><h2>برنامه‌ی جدید</h2>'+
+              '<p class="lead">'+(cur()?'با ساخته شدن برنامه‌ی جدید، برنامه‌ی «'+esc(cur().name)+'» با همه‌ی حرکت‌ها در بایگانی می‌ماند.':'حرکت‌های برنامه‌ات را در کادر پایین بنویس.')+'</p>'+
               '<label class="fld">نام برنامه<input type="text" id="nname" value="'+esc(D.name)+'"></label>'+
-              '<div class="row"><button type="button" class="btn" data-act="cam">گرفتن عکس برگه'+(D.photos.length?' ('+fa(D.photos.length)+' از ۳)':'')+'</button><button type="button" class="btn alt" data-act="pick">انتخاب از گالری</button></div>';
-            if(D.photos.length){
-              h+='<div class="thumbs">';
-              D.photos.forEach(function(ph,i){h+='<div class="thumb"><img src="'+ph.small+'" alt="عکس '+fa(i+1)+'"><button type="button" class="x" data-act="rmPhoto" data-i="'+i+'" aria-label="حذف عکس '+fa(i+1)+'">×</button></div>'});
-              h+='</div><div class="row"><button type="button" class="btn" data-act="ai"'+(D.busy?' disabled':'')+'>'+(D.busy?'در حال خواندن…':(D.photos.length>1?'خواندن عکس‌ها با هوش مصنوعی':'خواندن عکس با هوش مصنوعی'))+'</button></div>';
-            }
-            if(D.msg)h+='<p class="info'+(D.err?' err':'')+'">'+esc(D.msg)+'</p>';
-            h+='<label class="fld">متن برنامه (بعد از خواندن عکس اینجا اصلاحش کن یا خودت تایپ کن)<textarea id="ntext" placeholder="روز ۱: سینه&#10;پرس سینه دمبل ۴×۱۰">'+esc(D.text)+'</textarea></label>'+
-              '<p class="info '+info.cls+'" id="ninfo">'+info.t+'</p>'+
-              '<details><summary>قالب نوشتن برنامه</summary><pre>'+esc(HELP)+'</pre><p class="lead">هر خط یک حرکت است: نام، بعد ست×تکرار. علامت / بین دو حرکت یعنی سوپرست. ۱۰+۱۰ یعنی دو حالت پشت‌سر هم. آخر خطی که مطمئن نیستی ؟ بگذار. هر خط «روز N: نام» یک روز جدید شروع می‌کند.</p></details>'+
+              '<label class="fld">حرکت‌ها<textarea id="ntext" placeholder="روز ۱: سینه&#10;پرس سینه دمبل ۴×۱۰">'+esc(D.text)+'</textarea></label>'+
+              '<p class="info '+info.cls+'" id="ninfo">'+info.t+'</p>'+(D.msg?'<p class="info err">'+esc(D.msg)+'</p>':'')+
+              '<details><summary>قالب نوشتن برنامه</summary><pre>'+esc(HELP)+'</pre><p class="lead">هر خط یک حرکت است: نام، بعد ست×تکرار. علامت / بین دو حرکت یعنی سوپرست. ۱۰+۱۰ یعنی دو حالت پشت‌سر هم. هر خط «روز N: نام» یک روز جدید شروع می‌کند. استراحت هر حرکت خودکار حدس زده می‌شود و بعداً در حالت ویرایش قابل تغییر است.</p></details>'+
               '<div class="row"><button type="button" class="btn" data-act="make">ساخت برنامه</button></div></section>';
-            return h;
           }
 
           function syncDock(){
@@ -758,9 +632,8 @@ jobs:
           function render(){
             var h=headerHtml();
             if(view==='train')h+=trainHtml();
-            else if(view==='programs')h+=programsHtml();
+            else if(view==='archive')h+=archiveHtml();
             else if(view==='new')h+=newHtml();
-            else if(view.indexOf('view:')===0)h+=viewHtml(view.slice(5));
             app.innerHTML=h;
             syncDock();
           }
@@ -829,125 +702,32 @@ jobs:
           bx.addEventListener('click',function(){stopRest()});
           document.addEventListener('visibilitychange',function(){if(!document.hidden)tick()});
 
-          /* ---------- images, camera, AI ---------- */
-          function toJpeg(src,maxSide,q){
-            return new Promise(function(res){
-              var im=new Image();
-              im.onload=function(){
-                var w=im.naturalWidth,h=im.naturalHeight,s=Math.min(1,maxSide/Math.max(w,h));
-                var c=document.createElement('canvas');
-                c.width=Math.max(1,Math.round(w*s));c.height=Math.max(1,Math.round(h*s));
-                c.getContext('2d').drawImage(im,0,0,c.width,c.height);
-                res(c.toDataURL('image/jpeg',q));
-              };
-              im.onerror=function(){res(null)};
-              im.src=src;
-            });
-          }
-          function setPhoto(src){
-            return Promise.all([toJpeg(src,1600,0.85),toJpeg(src,800,0.6)]).then(function(r){
-              if(!r[0]||!r[1]){DRAFT.msg='این عکس باز نشد. عکس دیگری انتخاب کن.';DRAFT.err=true;render();return}
-              DRAFT.photos.push({big:r[0],small:r[1]});DRAFT.msg='عکس آماده است. می‌توانی تا سه عکس بگذاری، بعد آن‌ها را بخوانی یا متن را خودت تایپ کنی.';DRAFT.err=false;render();
-            });
-          }
-          var stream=null;
-          function closeCam(){
-            if(stream){stream.getTracks().forEach(function(t){t.stop()});stream=null}
-            $('cam').hidden=true;$('cam-v').srcObject=null;
-          }
-          function openCam(){
-            var cam=$('cam'),msg=$('cam-msg');
-            msg.textContent='برگه را کامل و صاف داخل کادر بگیر.';
-            if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
-              DRAFT.msg='دوربین در این دستگاه در دسترس نیست. از گالری عکس انتخاب کن یا برنامه را تایپ کن.';DRAFT.err=true;render();return;
-            }
-            navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false}).then(function(s){
-              stream=s;var v=$('cam-v');v.srcObject=s;cam.hidden=false;
-              var p=v.play&&v.play();if(p&&p.catch)p.catch(function(){});
-            }).catch(function(){
-              DRAFT.msg='اجازه‌ی دوربین داده نشد. از تنظیمات گوشی اجازه‌ی دوربین را برای این برنامه روشن کن، یا از گالری عکس انتخاب کن، یا برنامه را تایپ کن.';
-              DRAFT.err=true;render();
-            });
-          }
-          $('cam-x').addEventListener('click',closeCam);
-          $('cam-go').addEventListener('click',function(){
-            var v=$('cam-v');
-            if(!v.videoWidth){return}
-            var c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;
-            c.getContext('2d').drawImage(v,0,0);
-            var src=c.toDataURL('image/jpeg',0.92);
-            closeCam();setPhoto(src);
-          });
-          $('pick').addEventListener('change',function(){
-            var f=this.files&&this.files[0];this.value='';
-            if(!f)return;
-            var url=URL.createObjectURL(f);
-            setPhoto(url).then(function(){try{URL.revokeObjectURL(url)}catch(e){}});
-          });
-
-          var PROMPT='این عکس‌ها (یک تا سه عکس) صفحه‌های یک برنامه‌ی تمرین باشگاهی دست‌نویس به فارسی است. آن را فقط به متن ساده و با این قالب بنویس، بدون هیچ توضیح اضافه:\n\n'+
-          'روز ۱: نام روز یا عضله\nنام حرکت ۴×۱۰\nنام حرکت اول / نام حرکت دوم ۳×۱۲+۱۰\n\n'+
-          'قواعد:\n- هر خط یک حرکت است. ست و تکرار را به شکل ست×تکرار بنویس.\n- علامت / بین دو حرکت یعنی سوپرست.\n'+
-          '- اگر کنار حرکت چیزی مثل ۱۰-۱۰ نوشته شده، یعنی دو حالت پشت‌سر هم؛ آن را ۱۰+۱۰ بنویس.\n'+
-          '- روزها را با خط جداکننده یا تغییر گروه عضلانی تشخیص بده. اگر مشخص نبود همه را یک روز بگذار.\n'+
-          '- هر جا مطمئن نیستی، آخر همان خط علامت ؟ بگذار.\n- اگر چند عکس هست، همه‌ی آن‌ها را به ترتیب و یک‌جا در یک متن بنویس.\n- اگر فقط بخشی از برنامه در عکس است همان را بنویس.';
-
-          function aiRead(){
-            var D=DRAFT;
-            if(!DB.apiKey){D.msg='کلید API ذخیره نشده است. آن را در بخش «برنامه‌ها» وارد کن یا برنامه را تایپ کن.';D.err=true;render();return}
-            if(navigator.onLine===false){D.msg='اینترنت وصل نیست. برنامه را تایپ کن یا بعدا دوباره امتحان کن.';D.err=true;render();return}
-            D.busy=true;D.msg='';D.err=false;render();
-            var content=D.photos.map(function(ph){return {type:'image',source:{type:'base64',media_type:'image/jpeg',data:ph.big.split(',')[1]}}});
-            content.push({type:'text',text:PROMPT});
-            fetch('https://api.anthropic.com/v1/messages',{
-              method:'POST',
-              headers:{'content-type':'application/json','x-api-key':DB.apiKey,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
-              body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:3500,messages:[{role:'user',content:content}]})
-            }).then(function(r){
-              if(!r.ok)return r.text().then(function(t){var e=new Error('http');e.status=r.status;e.body=t;throw e});
-              return r.json();
-            }).then(function(j){
-              var t=(j.content||[]).map(function(c){return c.text||''}).join('\n').trim();
-              D.busy=false;
-              if(!t){D.msg='چیزی خوانده نشد. برنامه را تایپ کن.';D.err=true}
-              else{D.text=t;D.msg='خوانده شد. متن را با عکس مقایسه و اصلاح کن، بعد «ساخت برنامه» را بزن.';D.err=false}
-              render();
-            }).catch(function(e){
-              D.busy=false;D.err=true;
-              if(e&&e.status===401)D.msg='کلید API معتبر نیست. آن را در بخش «برنامه‌ها» دوباره وارد کن.';
-              else if(e&&(e.status===429||e.status===529))D.msg='سرویس الان شلوغ است. چند دقیقه بعد امتحان کن یا برنامه را تایپ کن.';
-              else if(e&&e.status)D.msg='خواندن عکس انجام نشد (خطای '+fa(e.status)+'). برنامه را تایپ کن.';
-              else D.msg='به اینترنت یا سرویس وصل نشد. برنامه را تایپ کن یا بعدا دوباره امتحان کن.';
-              render();
-            });
-          }
-
           /* ---------- actions ---------- */
-          function newProgram(name,days,photos){
+          function newProgram(name,days){
             var now=Date.now(),old=cur();
             if(old&&!old.archived)old.archived=now;
-            var np={id:'p'+now,name:name,created:now,archived:null,photos:photos||[],days:days};
+            var np={id:'p'+now,name:name,created:now,archived:null,days:days};
             DB.programs.push(np);DB.activeId=np.id;DB.dayIx=0;
           }
           function go(v){view=v;armed='';window.scrollTo(0,0);render()}
 
           app.addEventListener('click',function(e){
-            var t=e.target.closest('[data-act]');if(!t)return;
+            var t=e.target.closest('[data-act]');
+            if(!t){if(menu){menu=false;render()}return}
             var a=t.dataset.act,i=+t.dataset.i,its,it;
+            if(a==='menu'){menu=!menu;render();return}
+            menu=false;
             switch(a){
-              case 'nav':
-                if(t.dataset.v==='train')go('train');else if(view==='train')go('programs');
-                return;
-              case 'day':
-                DB.dayIx=i;edit=edit;stopRest();save();render();return;
-              case 'mode':
-                DB.mode=t.dataset.m;save();render();return;
+              case 'new':DRAFT=freshDraft();go('new');return;
+              case 'archive':go('archive');return;
+              case 'back':go('train');return;
+              case 'day':DB.dayIx=i;stopRest();save();render();return;
+              case 'mode':DB.mode=t.dataset.m;save();render();return;
               case 'reset':{
                 var pre={},pid=cur().id+'|'+DB.dayIx+'|';
                 Object.keys(DB.done).forEach(function(k){if(k.indexOf(pid)!==0)pre[k]=DB.done[k]});
                 DB.done=pre;stopRest();save();render();return}
-              case 'edit':
-                edit=!edit;armed='';render();return;
+              case 'edit':edit=!edit;armed='';render();return;
               case 'set':{
                 var s=+t.dataset.s;its=items();it=its[i];var c=doneOf(i);
                 if(s===c){
@@ -959,15 +739,12 @@ jobs:
                   if(lastSet&&lastEx)stopRest('تمرین امروز تمام شد','خسته نباشی');
                   else startRest(restOf(it),'ست '+fa(c+1),next);
                   save();render();
-                }else if(s<c){
-                  DB.done[dkey(i)]=s;stopRest();save();render();
-                }
+                }else if(s<c){DB.done[dkey(i)]=s;stopRest();save();render()}
                 return}
-              case 'addDay':{
-                var p=cur();p.days.push({name:'روز جدید',items:[]});DB.dayIx=p.days.length-1;save();render();return}
+              case 'addDay':{var p=cur();p.days.push({name:'روز جدید',items:[]});DB.dayIx=p.days.length-1;save();render();return}
               case 'delDay':{
                 var pr=cur();
-                if(pr.days.length<2)return;
+                if(pr.days.length<2){render();return}
                 if(!arm('delday')){render();return}
                 pr.days.splice(DB.dayIx,1);DB.dayIx=Math.max(0,DB.dayIx-1);armed='';save();render();return}
               case 'addEx':
@@ -977,42 +754,23 @@ jobs:
               case 'delEx':
                 if(!arm('del'+i)){render();return}
                 items().splice(i,1);armed='';save();render();return;
-              case 'up':
-                its=items();if(i>0){var x=its[i-1];its[i-1]=its[i];its[i]=x;save();render()}return;
-              case 'down':
-                its=items();if(i<its.length-1){var y=its[i+1];its[i+1]=its[i];its[i]=y;save();render()}return;
-              case 'new':
-                DRAFT=freshDraft();go('new');return;
-              case 'back':
-                go(view==='train'?'train':'programs');return;
-              case 'cam':
-                if(DRAFT.photos.length>=3){DRAFT.msg='حداکثر سه عکس می‌شود گذاشت. برای عوض کردن، یکی را پاک کن.';DRAFT.err=true;render();return}
-                ensureAudio();openCam();return;
-              case 'pick':
-                if(DRAFT.photos.length>=3){DRAFT.msg='حداکثر سه عکس می‌شود گذاشت. برای عوض کردن، یکی را پاک کن.';DRAFT.err=true;render();return}
-                $('pick').click();return;
-              case 'rmPhoto':DRAFT.photos.splice(i,1);DRAFT.msg='';render();return;
-              case 'ai':aiRead();return;
+              case 'up':its=items();if(i>0){var x=its[i-1];its[i-1]=its[i];its[i]=x;save();render()}return;
+              case 'down':its=items();if(i<its.length-1){var y=its[i+1];its[i+1]=its[i];its[i]=y;save();render()}return;
               case 'make':{
                 var days=parsePlan(DRAFT.text);
-                if(!days.length){DRAFT.msg='حداقل یک حرکت لازم است. هر خط را به شکل «نام حرکت ۴×۱۰» بنویس.';DRAFT.err=true;render();return}
+                if(!days.length){DRAFT.msg='حداقل یک حرکت لازم است. هر خط را به شکل «نام حرکت ۴×۱۰» بنویس.';render();return}
                 var nm=(DRAFT.name||'').trim()||monthName(Date.now());
-                newProgram(nm,days,DRAFT.photos.map(function(x){return x.small}));
-                DRAFT=freshDraft();edit=false;stopRest();
-                if(!save()){/* storage full even without photos: keep running in memory */}
+                newProgram(nm,days);
+                DRAFT=freshDraft();edit=false;stopRest();save();
                 go('train');return}
-              case 'viewP':go('view:'+t.dataset.id);return;
               case 'activate':{
                 var tgt=null;DB.programs.forEach(function(x){if(x.id===t.dataset.id)tgt=x});
                 if(!tgt)return;
-                var oldp=cur();if(oldp&&!oldp.archived)oldp.archived=Date.now();
-                tgt.archived=null;DB.activeId=tgt.id;DB.dayIx=0;stopRest();save();go('train');return}
+                var oldp=cur();if(oldp&&oldp!==tgt&&!oldp.archived)oldp.archived=Date.now();
+                tgt.archived=null;DB.activeId=tgt.id;DB.dayIx=0;edit=false;stopRest();save();go('train');return}
               case 'delP':
-                if(!arm('p'+t.dataset.id)){render();return}
+                if(!arm('p'+t.dataset.id)){t.textContent='برای حذف دوباره بزن';return}
                 DB.programs=DB.programs.filter(function(x){return x.id!==t.dataset.id});armed='';save();render();return;
-              case 'saveKey':{
-                var v=($('akey').value||'').trim();DB.apiKey=v;save();
-                $('kinfo').textContent=v?'کلید ذخیره شد.':'کلید پاک شد.';return}
             }
           });
           app.addEventListener('change',function(e){
@@ -1041,9 +799,8 @@ jobs:
           });
 
           window.__back=function(){
-            if(!$('cam').hidden){closeCam();return true}
+            if(menu){menu=false;render();return true}
             if(view==='train')return false;
-            if(view==='new'||view.indexOf('view:')===0){go('programs');return true}
             go('train');return true;
           };
 
