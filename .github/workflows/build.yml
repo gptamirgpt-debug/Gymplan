@@ -103,6 +103,7 @@ jobs:
           import android.net.Uri;
           import android.os.Bundle;
           import android.view.WindowManager;
+          import android.webkit.JavascriptInterface;
           import android.webkit.ValueCallback;
           import android.webkit.WebChromeClient;
           import android.webkit.WebResourceRequest;
@@ -111,15 +112,20 @@ jobs:
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
 
+          import java.io.OutputStream;
+          import java.nio.charset.StandardCharsets;
+
           import androidx.webkit.WebViewAssetLoader;
 
           public class MainActivity extends Activity {
 
               private static final int REQ_FILE = 12;
+              private static final int REQ_SAVE = 13;
               private static final String HOME = "https://appassets.androidplatform.net/assets/index.html";
 
               private WebView web;
               private ValueCallback<Uri[]> fileCallback;
+              private String pendingSaveText;
 
               @Override
               protected void onCreate(Bundle savedInstanceState) {
@@ -148,7 +154,7 @@ jobs:
                       }
                   });
 
-                  // Photo picker for adding old plans to the archive (gallery / files, no camera permission).
+                  // File picker used to restore a backup file.
                   web.setWebChromeClient(new WebChromeClient() {
                       @Override
                       public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
@@ -167,12 +173,60 @@ jobs:
                       }
                   });
 
+                  web.addJavascriptInterface(new Bridge(), "AmirSetNative");
+
                   web.loadUrl(HOME);
+              }
+
+              /** Backup helpers called from the page. */
+              private class Bridge {
+                  @JavascriptInterface
+                  public void share(final String text) {
+                      runOnUiThread(new Runnable() {
+                          @Override
+                          public void run() {
+                              Intent send = new Intent(Intent.ACTION_SEND);
+                              send.setType("text/plain");
+                              send.putExtra(Intent.EXTRA_SUBJECT, "AmirSet backup");
+                              send.putExtra(Intent.EXTRA_TEXT, text);
+                              startActivity(Intent.createChooser(send, "ارسال پشتیبان"));
+                          }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void saveFile(final String name, final String text) {
+                      runOnUiThread(new Runnable() {
+                          @Override
+                          public void run() {
+                              pendingSaveText = text;
+                              Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                              create.addCategory(Intent.CATEGORY_OPENABLE);
+                              create.setType("application/json");
+                              create.putExtra(Intent.EXTRA_TITLE, name);
+                              startActivityForResult(create, REQ_SAVE);
+                          }
+                      });
+                  }
               }
 
               @Override
               protected void onActivityResult(int requestCode, int resultCode, Intent data) {
                   super.onActivityResult(requestCode, resultCode, data);
+                  if (requestCode == REQ_SAVE) {
+                      boolean ok = false;
+                      if (resultCode == RESULT_OK && data != null && data.getData() != null && pendingSaveText != null) {
+                          try (OutputStream os = getContentResolver().openOutputStream(data.getData())) {
+                              os.write(pendingSaveText.getBytes(StandardCharsets.UTF_8));
+                              ok = true;
+                          } catch (Exception e) {
+                              ok = false;
+                          }
+                      }
+                      pendingSaveText = null;
+                      web.evaluateJavascript("window.__native && window.__native('saved', " + ok + ")", null);
+                      return;
+                  }
                   if (requestCode == REQ_FILE && fileCallback != null) {
                       fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
                       fileCallback = null;
@@ -282,6 +336,33 @@ jobs:
           .menu button+button{border-top:1px solid var(--line);border-radius:0 0 8px 8px}
           .arch summary b{font-weight:800}
           .arch img{display:block;max-width:100%;margin-top:8px;border-radius:8px;border:1px solid var(--line)}
+          .bday-h{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+          .bday-n{font-weight:800;flex:none}
+          .bday-h .inp{flex:1 1 150px;width:auto}
+          .bex{border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px;background:var(--bg)}
+          .bex .inp,.bex .sel{background:var(--surface)}
+          .bex-h{display:flex;gap:8px;align-items:flex-start}
+          .bex-names{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+          .x2{flex:none;width:38px;height:38px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--muted);font-size:20px;line-height:1;cursor:pointer}
+          .types{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+          .types button{border:1px solid var(--line);background:var(--surface);color:var(--muted);border-radius:10px;padding:8px 2px;font-size:12.5px;min-height:40px;cursor:pointer}
+          .types button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
+          .bgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:8px}
+          details.panel summary{font-weight:700}
+          .supbox{border:1px dashed var(--accent);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:8px}
+          .supbox-h{display:flex;justify-content:space-between;align-items:center;gap:8px}
+          .addrow{display:flex;gap:8px;flex-wrap:wrap}
+          .datebtn{display:flex;justify-content:space-between;align-items:center;width:100%;min-height:46px;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:10px;padding:8px 12px;font-size:15px;font-weight:700;cursor:pointer}
+          .cal{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px}
+          .cal-h{display:flex;gap:6px;align-items:center}
+          .cal-h .sel{flex:1;min-width:0}
+          .cal-g{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+          .cal-w{font-size:12px;color:var(--muted)}
+          .cal-d{border:1px solid transparent;background:transparent;color:var(--ink);border-radius:10px;min-height:40px;font-size:14px;cursor:pointer}
+          .cal-d.tod{border-color:var(--accent)}
+          .cal-d.sel{background:var(--accent);color:var(--accent-ink);font-weight:700}
+          .banner{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--accent-soft);border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:13px}
+          .bday-n{margin:0;font-size:17px}
           .ahead{display:flex;align-items:center;justify-content:space-between;gap:8px}
           .dategrid{display:grid;grid-template-columns:1fr 1.7fr 1.2fr;gap:8px}
           .sel{font:inherit;font-size:15px;font-weight:700;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 8px;min-height:46px;width:100%;min-width:0}
@@ -401,7 +482,7 @@ jobs:
           <body>
           <div class="wrap" id="app"></div>
 
-          <input type="file" id="pick" accept="image/*" multiple hidden>
+          <input type="file" id="pick" accept=".json,.txt,application/json,text/plain" hidden>
 
           <div class="dock" id="dock" data-state="idle">
             <div class="dock-in">
@@ -454,7 +535,6 @@ jobs:
               var r=JSON.parse(localStorage.getItem(KEY)||'null');
               if(r&&Array.isArray(r.programs)){
                 if(r.doneDate!==today){r.done={};r.doneDate=today}
-                r.programs.forEach(function(p){if(!p.photos){p.photos=p.photo?[p.photo]:[];delete p.photo}});
                 return r;
               }
             }catch(e){}
@@ -465,9 +545,7 @@ jobs:
             try{localStorage.setItem(KEY,JSON.stringify(DB));return true}catch(e){return false}
           }
           function cur(){
-            var i;
-            for(i=0;i<DB.programs.length;i++)if(DB.programs[i].id===DB.activeId&&DB.programs[i].days.length)return DB.programs[i];
-            for(i=0;i<DB.programs.length;i++)if(DB.programs[i].days.length)return DB.programs[i];
+            for(var i=0;i<DB.programs.length;i++)if(DB.programs[i].id===DB.activeId&&DB.programs[i].days.length)return DB.programs[i];
             return null;
           }
           function curDay(){
@@ -505,7 +583,7 @@ jobs:
           /* ---------- text <-> plan ---------- */
           function parsePlan(text){
             var days=[],day=null;
-            function ensure(name){day={name:name||('روز '+fa(days.length+1)),items:[]};days.push(day)}
+            function ensure(name){day={name:name||'',items:[]};days.push(day)}
             String(text||'').split(/\r?\n/).forEach(function(raw){
               var line=lat(raw).replace(/[‌‏‎]/g,function(c){return c==='‌'?'‌':''}).trim();
               if(!line)return;
@@ -567,15 +645,25 @@ jobs:
           }
           function todayJ(){var n=new Date();return g2j(Date.UTC(n.getFullYear(),n.getMonth(),n.getDate(),12))}
           function monthOf(d){return MONTHS[d.m-1]+' '+fa(d.y)}
-          function dateHtml(key,d){
-            var cy=todayJ().y,i,h='<div class="fld"><span>تاریخ</span><div class="dategrid">';
-            h+='<select class="sel" id="'+key+'-d" data-dp="'+key+'" data-part="d" aria-label="روز">';
-            for(i=1;i<=31;i++)h+='<option value="'+i+'"'+(i===d.d?' selected':'')+'>'+fa(i)+'</option>';
-            h+='</select><select class="sel" id="'+key+'-m" data-dp="'+key+'" data-part="m" aria-label="ماه">';
-            for(i=1;i<=12;i++)h+='<option value="'+i+'"'+(i===d.m?' selected':'')+'>'+MONTHS[i-1]+'</option>';
-            h+='</select><select class="sel" id="'+key+'-y" data-dp="'+key+'" data-part="y" aria-label="سال">';
-            for(i=cy+1;i>=1395;i--)h+='<option value="'+i+'"'+(i===d.y?' selected':'')+'>'+fa(i)+'</option>';
-            return h+'</select></div></div>';
+          function monthLen(y,m){return m<=6?31:(m<=11?30:fixDay({y:y,m:12,d:30}).d)}
+          function calHtml(){
+            var d=B.d,c=B.cal,i;
+            var h='<div class="fld"><span>تاریخ شروع برنامه</span><button type="button" class="datebtn" id="b-date" data-act="calToggle" aria-expanded="'+(!!c)+'"><span>'+fa(d.d)+' '+MONTHS[d.m-1]+' '+fa(d.y)+'</span><span aria-hidden="true">▾</span></button></div>';
+            if(!c)return h;
+            var t=todayJ(),first=(new Date(toMs({y:c.y,m:c.m,d:1})).getUTCDay()+1)%7,len=monthLen(c.y,c.m);
+            h+='<div class="cal"><div class="cal-h"><button type="button" class="x2" data-act="calPrev" aria-label="ماه قبل">›</button>'+
+              '<select class="sel" id="cal-m" data-cal="m" aria-label="ماه">';
+            for(i=1;i<=12;i++)h+='<option value="'+i+'"'+(i===c.m?' selected':'')+'>'+MONTHS[i-1]+'</option>';
+            h+='</select><select class="sel" id="cal-y" data-cal="y" aria-label="سال">';
+            for(i=t.y+1;i>=1395;i--)h+='<option value="'+i+'"'+(i===c.y?' selected':'')+'>'+fa(i)+'</option>';
+            h+='</select><button type="button" class="x2" data-act="calNext" aria-label="ماه بعد">‹</button></div><div class="cal-g">';
+            ['ش','ی','د','س','چ','پ','ج'].forEach(function(w){h+='<span class="cal-w">'+w+'</span>'});
+            for(i=0;i<first;i++)h+='<span></span>';
+            for(i=1;i<=len;i++){
+              var sel=(c.y===d.y&&c.m===d.m&&i===d.d),tod=(c.y===t.y&&c.m===t.m&&i===t.d);
+              h+='<button type="button" class="cal-d'+(sel?' sel':'')+(tod?' tod':'')+'" data-act="calPick" data-d="'+i+'" aria-pressed="'+sel+'" aria-label="'+fa(i)+' '+MONTHS[c.m-1]+'">'+fa(i)+'</button>';
+            }
+            return h+'</div><div class="row"><button type="button" class="btn alt small" data-act="calToday">امروز</button></div></div>';
           }
 
           /* ---------- state ---------- */
@@ -584,10 +672,113 @@ jobs:
           var edit=false;
           var armed='';
           var armT=0;
-          var DRAFT=freshDraft();
-          function freshDraft(){return {name:'',d:todayJ(),text:'',msg:''}}
-          var OLD=freshOld();
-          function freshOld(){return {name:'',d:todayJ(),photos:[],msg:''}}
+          /* ---------- builder state ---------- */
+          var ORD=['اول','دوم','سوم','چهارم','پنجم','ششم','هفتم','هشتم','نهم','دهم','یازدهم','دوازدهم'];
+          function dayLabel(i){return 'برنامه روز '+(i<ORD.length?ORD[i]:fa(i+1))}
+          function blankEx(){return {n:'',sets:'',reps:[''],rest:'',sup:null}}
+          function blankDay(){return {name:'',items:[blankEx()]}}
+          function freshB(mode){return {mode:mode,name:'',d:todayJ(),cal:null,days:[],quick:'',msg:''}}
+          var B=freshB('new');
+          function freshBK(){return {msg:'',ok:true,text:'',show:false}}
+          var BK=freshBK();
+          function focusId(id){setTimeout(function(){var el=$(id);if(el)el.focus()},0)}
+          function todayMs(){var n=new Date();return Date.UTC(n.getFullYear(),n.getMonth(),n.getDate(),12)}
+          function bannerHtml(){
+            var p=cur();
+            if(!p||view==='build')return '';
+            if(Math.floor((todayMs()-p.created)/86400000)<30)return '';
+            return '<div class="banner" role="status"><span>برنامه‌ی «'+esc(p.name)+'» یک ماهش تمام شده است.</span><button type="button" class="link" data-act="new">برنامه‌ی جدید</button></div>';
+          }
+          function repsOf(arr){return arr.map(function(r){var v=lat(String(r||'')).replace(/[^0-9\-]/g,'');return v||'10'})}
+          function buildDays(){
+            var days=[];
+            B.days.forEach(function(day){
+              var items=[];
+              day.items.forEach(function(it){
+                var n1=(it.n||'').trim();if(!n1)return;
+                var name=n1,tag='',reps,n2=it.sup?(it.sup.n||'').trim():'';
+                if(it.sup&&n2){
+                  name=n1+' / '+n2;tag='سوپرست';
+                  reps=[repsOf(it.reps)[0],repsOf(it.sup.reps)[0]];
+                }else{
+                  reps=repsOf(it.reps);
+                  if(reps.length===2)tag='دو حالته';else if(reps.length>=3)tag='سه حالته';
+                }
+                var rs=reps.join('+');
+                var rest=parseInt(lat(it.rest||''),10);
+                rest=isNaN(rest)?guessRest(name,rs,tag):Math.min(600,Math.max(15,rest));
+                var sets=parseInt(lat(String(it.sets||'')).replace(/[^0-9]/g,''),10);
+                var o={n:name,sets:isNaN(sets)?3:Math.min(12,Math.max(1,sets)),reps:rs,rest:rest};
+                if(tag)o.tag=tag;
+                items.push(o);
+              });
+              if(items.length)days.push({name:(day.name||'').trim(),items:items});
+            });
+            return days;
+          }
+          function saveBuild(){
+            var days=buildDays();
+            if(!days.length){B.msg='یک روز بساز و نام حداقل یک حرکت را بنویس.';render();return}
+            var created=toMs(B.d),nm=(B.name||'').trim()||monthOf(B.d);
+            if(B.mode==='old'){
+              DB.programs.push({id:'p'+Date.now(),name:nm,created:created,archived:created,days:days});
+              save();go('archive');
+            }else{
+              newProgram(nm,days,created);edit=false;stopRest();save();go('train');
+            }
+          }
+          function quickImport(){
+            var days=parsePlan(B.quick);
+            if(!days.length){B.msg='از متن حرکتی خوانده نشد. هر خط را به شکل «نام حرکت ۴×۱۰» بنویس.';render();return}
+            var conv=days.map(function(d){
+              return {name:d.name,items:d.items.map(function(it){
+                var parts=String(it.reps).split('+'),x={n:it.n,sets:String(it.sets),reps:parts,rest:String(it.rest),sup:null};
+                if(it.tag==='سوپرست'){
+                  var nm=it.n.split('/');x.n=nm[0].trim();
+                  x.reps=[parts[0]];x.sup={n:nm.slice(1).join('/').trim(),reps:[parts[1]||parts[0]]};
+                }
+                return x;
+              })};
+            });
+            B.days=B.days.concat(conv);B.quick='';B.msg='';render();
+          }
+
+          /* ---------- backup ---------- */
+          function backupText(){return JSON.stringify({app:'AmirSet',v:1,date:Date.now(),activeId:DB.activeId,mode:DB.mode,programs:DB.programs})}
+          function fileStamp(){var j=todayJ();return j.y+'-'+('0'+j.m).slice(-2)+'-'+('0'+j.d).slice(-2)}
+          function cleanProgram(p){
+            if(!p||!Array.isArray(p.days)||!p.days.length)return null;
+            var days=[];
+            p.days.forEach(function(d){
+              var its=[];
+              ((d&&d.items)||[]).forEach(function(it){
+                if(!it||!String(it.n||'').trim())return;
+                var o={n:String(it.n).slice(0,160),sets:Math.min(12,Math.max(1,parseInt(it.sets,10)||3)),
+                  reps:String(it.reps||'10').replace(/[^0-9+\-]/g,'')||'10',rest:Math.min(600,Math.max(15,parseInt(it.rest,10)||60))};
+                if(['سوپرست','دو حالته','سه حالته'].indexOf(it.tag)>=0)o.tag=it.tag;
+                if(it.q)o.q=1;
+                its.push(o);
+              });
+              if(its.length)days.push({name:String((d&&d.name)||'').slice(0,80),items:its});
+            });
+            if(!days.length)return null;
+            var cr=Number(p.created)||Date.now();
+            return {id:String(p.id||('p'+cr+Math.floor(Math.random()*1000))),name:String(p.name||'برنامه').slice(0,80),created:cr,archived:p.archived?Number(p.archived):null,days:days};
+          }
+          function doRestore(text){
+            text=String(text||'');
+            var a=text.indexOf('{'),z=text.lastIndexOf('}'),o=null;
+            if(a>=0&&z>a){try{o=JSON.parse(text.slice(a,z+1))}catch(e){o=null}}
+            if(!o||o.app!=='AmirSet'||!Array.isArray(o.programs)){BK.msg='این متن پشتیبان AmirSet نیست. کل متن یا فایل پشتیبان را بچسبان.';BK.ok=false;render();return}
+            var have={},added=0;
+            DB.programs.forEach(function(p){have[p.id]=1});
+            o.programs.forEach(function(p){var q=cleanProgram(p);if(!q||have[q.id])return;DB.programs.push(q);have[q.id]=1;added++});
+            if(!cur()&&o.activeId){DB.programs.forEach(function(p){if(p.id===o.activeId&&p.days.length)DB.activeId=p.id})}
+            save();
+            BK.text='';BK.ok=true;
+            BK.msg=added?fa(added)+' برنامه بازیابی شد.':'برنامه‌ی تازه‌ای پیدا نشد. همه‌ی برنامه‌های این پشتیبان از قبل در اپ بودند.';
+            render();
+          }
           var app=$('app');
 
           function arm(k){
@@ -610,8 +801,8 @@ jobs:
             var p=cur(),n=archiveList().length;
             return '<header class="top"><div><div class="brand">AMIRSET</div><h1>'+esc(p?p.name:'AmirSet')+'</h1></div>'+
               '<div class="menuwrap"><button type="button" class="menubtn" data-act="menu" aria-label="منو" aria-expanded="'+menu+'">⋯</button>'+
-              (menu?'<div class="menu" role="menu"><button type="button" role="menuitem" data-act="new">برنامه‌ی جدید</button><button type="button" role="menuitem" data-act="archive">بایگانی برنامه‌ها ('+fa(n)+')</button></div>':'')+
-              '</div></header>';
+              (menu?'<div class="menu" role="menu"><button type="button" role="menuitem" data-act="new">برنامه‌ی جدید</button><button type="button" role="menuitem" data-act="archive">بایگانی برنامه‌ها ('+fa(n)+')</button><button type="button" role="menuitem" data-act="backup">پشتیبان‌گیری و بازیابی</button></div>':'')+
+              '</div></header>'+bannerHtml();
           }
 
           function emptyHtml(){
@@ -623,7 +814,7 @@ jobs:
             its.forEach(function(it,i){total+=it.sets;done+=Math.min(it.sets,doneOf(i));if(it.q)anyQ=true});
             var h='<div class="tabs" role="tablist" aria-label="روزهای تمرین">';
             p.days.forEach(function(d,i){
-              h+='<button type="button" class="tab" role="tab" data-act="day" data-i="'+i+'" aria-selected="'+(i===DB.dayIx)+'"><span>روز '+fa(i+1)+'</span><small>'+esc(d.name)+'</small></button>';
+              h+='<button type="button" class="tab" role="tab" data-act="day" data-i="'+i+'" aria-selected="'+(i===DB.dayIx)+'"><span>روز '+fa(i+1)+'</span>'+(d.name?'<small>'+esc(d.name)+'</small>':'')+'</button>';
             });
             if(edit)h+='<button type="button" class="tab add" data-act="addDay" aria-label="افزودن روز"><span>+ روز</span></button>';
             h+='</div>';
@@ -636,7 +827,7 @@ jobs:
               '<button type="button" class="link" data-act="edit" aria-pressed="'+edit+'">'+(edit?'پایان ویرایش':'ویرایش')+'</button></div></div>';
             if(anyQ)h+='<p class="note">حرکت‌های دارای برچسب «نیاز به تأیید» را باید یک بار چک کنی. با دکمه‌ی ویرایش اصلاحشان کن.</p>';
             if(edit){
-              h+='<div class="panel dayedit"><label class="fld">نام این روز<input type="text" id="dn" data-act-in="dayname" value="'+esc(curDay().name)+'"></label>'+
+              h+='<div class="panel dayedit"><label class="fld">اسم عضله (اختیاری)<input type="text" id="dn" data-act-in="dayname" value="'+esc(curDay().name)+'"></label>'+
                 '<div class="edit-tools"><button type="button" class="btn small '+(armed==='delday'?'danger':'alt')+'" data-act="delDay">'+(armed==='delday'?'برای حذف روز دوباره بزن':'حذف این روز')+'</button></div></div>';
             }
             h+='<ol class="list">';
@@ -679,55 +870,89 @@ jobs:
           function countInfo(p){
             var n=0,a=[];p.days.forEach(function(d){n+=d.items.length});
             if(p.days.length)a.push(fa(p.days.length)+' روز، '+fa(n)+' حرکت');
-            if(p.photos&&p.photos.length)a.push(fa(p.photos.length)+' عکس');
             return a.join('، ');
           }
-          function range(p){return pdate(p.created)+(p.archived?' تا '+pdate(p.archived):'')}
+          function range(p){return pdate(p.created)+(p.archived&&p.archived!==p.created?' تا '+pdate(p.archived):'')}
 
           function archiveHtml(){
             var arch=archiveList();
             var h='<div class="ahead"><button type="button" class="btn alt small" data-act="back">بازگشت</button><button type="button" class="btn small" data-act="addold">+ افزودن برنامه‌ی قدیمی</button></div><h2>بایگانی برنامه‌ها</h2>';
-            if(!arch.length)return h+'<p class="lead">هنوز برنامه‌ای در بایگانی نیست. وقتی برنامه‌ی جدید بسازی، برنامه‌ی فعلی اینجا می‌ماند. با دکمه‌ی «+» هم می‌توانی عکس برنامه‌های قدیمی را با تاریخ اضافه کنی.</p>';
+            if(!arch.length)return h+'<p class="lead">هنوز برنامه‌ای در بایگانی نیست. وقتی برنامه‌ی جدید بسازی، برنامه‌ی فعلی اینجا می‌ماند. با دکمه‌ی «+» هم می‌توانی برنامه‌های گذشته را با تاریخ بنویسی.</p>';
             arch.forEach(function(p){
               h+='<details class="daybox arch"><summary><b>'+esc(p.name)+'</b><br><span class="muted">'+range(p)+' · '+countInfo(p)+'</span></summary>';
-              (p.photos||[]).forEach(function(ph,i){h+='<img src="'+ph+'" alt="عکس '+fa(i+1)+' از '+esc(p.name)+'">'});
               p.days.forEach(function(d,i){
-                h+='<h3 class="dh">روز '+fa(i+1)+': '+esc(d.name)+'</h3><ol>';
+                h+='<h3 class="dh">روز '+fa(i+1)+(d.name?': '+esc(d.name):'')+'</h3><ol>';
                 d.items.forEach(function(it){h+='<li><b>'+esc(it.n)+'</b> — '+fa(it.sets)+'×'+repsText(it)+'</li>'});
                 h+='</ol>';
               });
-              h+='<div class="row" style="margin-top:10px">'+(p.days.length?'<button type="button" class="btn alt small" data-act="activate" data-id="'+p.id+'">فعال‌سازی</button>':'')+
+              h+='<div class="row" style="margin-top:10px"><button type="button" class="btn alt small" data-act="activate" data-id="'+p.id+'">فعال‌سازی</button>'+
                 '<button type="button" class="btn alt small" data-act="delP" data-id="'+p.id+'">حذف</button></div></details>';
             });
             return h;
           }
-          function oldHtml(){
-            var h='<button type="button" class="btn alt small" data-act="archive" style="align-self:flex-start">بازگشت</button><section class="panel"><h2>افزودن برنامه‌ی قدیمی</h2>'+
-              '<p class="lead">عکس برگه را با تاریخ همان برنامه ثبت کن تا بعداً در بایگانی ببینی.</p>'+
-              dateHtml('old',OLD.d)+
-              '<label class="fld">نام برنامه (اختیاری)<input type="text" id="oname" placeholder="'+esc(monthOf(OLD.d))+'" value="'+esc(OLD.name)+'"></label>'+
-              '<div class="row"><button type="button" class="btn alt" data-act="pickOld">'+(OLD.photos.length?'افزودن عکس دیگر ('+fa(OLD.photos.length)+' از ۳)':'انتخاب عکس (تا ۳ عکس)')+'</button></div>';
-            if(OLD.photos.length){
-              h+='<div class="thumbs">';
-              OLD.photos.forEach(function(ph,i){h+='<div class="thumb"><img src="'+ph+'" alt="عکس '+fa(i+1)+'"><button type="button" class="x" data-act="rmOld" data-i="'+i+'" aria-label="حذف عکس '+fa(i+1)+'">×</button></div>'});
-              h+='</div>';
+
+          function boxHtml(label,id,attrs,val,ph){
+            return '<label class="fld">'+label+'<input class="inp" type="text" inputmode="numeric" id="'+id+'" '+attrs+' placeholder="'+ph+'" value="'+esc(val)+'"></label>';
+          }
+          function exHtml(it,di,ei){
+            var p='b'+di+'e'+ei,a='data-di="'+di+'" data-ei="'+ei+'"',sup=!!it.sup;
+            var h='<div class="bex"><div class="bex-h"><span class="ex-n">'+fa(ei+1)+'</span>'+
+              '<input class="inp" type="text" id="'+p+'-n" data-bk="ex" data-f="n" '+a+' placeholder="نام حرکت، مثلاً بالاسینه هالتر" value="'+esc(it.n)+'">'+
+              '<button type="button" class="x2" data-act="bDelEx" '+a+' aria-label="حذف حرکت">×</button></div>';
+            h+='<div class="bgrid">'+boxHtml('تعداد ست',p+'-s','data-bk="ex" data-f="sets" '+a,it.sets,'۴');
+            it.reps.forEach(function(r,ri){
+              var lb=sup?'تکرار حرکت اول':(it.reps.length>1?'تکرار حالت '+fa(ri+1):'تعداد تکرار');
+              h+=boxHtml(lb,p+'-r'+ri,'data-bk="rep" data-ri="'+ri+'" '+a,r,'۱۰');
+            });
+            h+=boxHtml('استراحت (ثانیه)',p+'-t','data-bk="ex" data-f="rest" '+a,it.rest,'خودکار')+'</div>';
+            if(sup){
+              h+='<div class="supbox"><div class="supbox-h"><b>سوپرست با</b><button type="button" class="link" data-act="bDelSup" '+a+'>حذف سوپرست</button></div>'+
+                '<input class="inp" type="text" id="'+p+'-sn" data-bk="supn" '+a+' placeholder="نام حرکت دوم" value="'+esc(it.sup.n)+'">'+
+                '<div class="bgrid">'+boxHtml('تکرار حرکت دوم',p+'-sr','data-bk="suprep" '+a,it.sup.reps[0],'۱۰')+'</div></div>';
+            }else{
+              h+='<div class="addrow">'+(it.reps.length===1?'<button type="button" class="link" data-act="bAddSup" '+a+'>+ سوپرست</button>':'')+
+                (it.reps.length<3?'<button type="button" class="link" data-act="bAddStage" '+a+'>+ حالت</button>':'')+
+                (it.reps.length>1?'<button type="button" class="link" data-act="bDelStage" '+a+'>− حالت</button>':'')+'</div>';
             }
-            if(OLD.msg)h+='<p class="info'+(/آماده|کافی|حداقل|حداکثر/.test(OLD.msg)?' err':'')+'">'+esc(OLD.msg)+'</p>';
-            return h+'<div class="row"><button type="button" class="btn" data-act="saveOld">ثبت</button></div></section>';
+            return h+'</div>';
+          }
+          function buildHtml(){
+            var old=B.mode==='old',h='<button type="button" class="btn alt small" data-act="back" style="align-self:flex-start">بازگشت</button>';
+            h+='<section class="panel"><h2>'+(old?'افزودن برنامه‌ی قدیمی':'برنامه‌ی جدید')+'</h2><p class="lead">'+
+              (old?'برنامه‌ای که قبلاً داشتی را با تاریخ شروعش بنویس تا در بایگانی بماند.':(cur()?'با ثبت برنامه‌ی جدید، برنامه‌ی «'+esc(cur().name)+'» در بایگانی می‌ماند.':'تاریخ شروع را انتخاب کن و روزهای برنامه را یکی‌یکی بنویس.'))+'</p>'+
+              calHtml()+'<label class="fld">نام برنامه (اختیاری)<input class="inp" type="text" id="b-name" data-bk="top" placeholder="'+esc(monthOf(B.d))+'" value="'+esc(B.name)+'"></label></section>';
+            if(!B.days.length)h+='<p class="lead">برای شروع، دکمه‌ی زیر را بزن و برنامه‌ی روز اول را بنویس.</p>';
+            B.days.forEach(function(day,di){
+              h+='<section class="panel"><div class="bday-h"><h2 class="bday-n">'+dayLabel(di)+'</h2>'+
+                '<button type="button" class="link'+(armed==='bd'+di?' danger':'')+'" data-act="bDelDay" data-di="'+di+'">'+(armed==='bd'+di?'مطمئنی؟':'حذف روز')+'</button></div>'+
+                '<label class="fld">اسم عضله (اختیاری)<input class="inp" type="text" id="b'+di+'-n" data-bk="day" data-di="'+di+'" placeholder="مثلاً سینه و زیربغل" value="'+esc(day.name)+'"></label>';
+              day.items.forEach(function(it,ei){h+=exHtml(it,di,ei)});
+              h+='<button type="button" class="btn alt small" data-act="bAddEx" data-di="'+di+'">+ افزودن حرکت</button></section>';
+            });
+            h+='<button type="button" class="btn'+(B.days.length?' alt':'')+'" data-act="bAddDay">+ '+dayLabel(B.days.length)+'</button>';
+            if(B.days.length)h+='<p class="hint">«+ سوپرست» یعنی دو حرکت پشت‌سر هم بدون استراحت. «+ حالت» برای حرکتی است که چند حالت پشت‌سر هم دارد، مثل ۱۰+۱۰.</p>';
+            h+='<details class="panel"><summary>نوشتن سریع از روی متن</summary><p class="lead">هر خط یک حرکت: نام و بعد ست×تکرار. خط «روز ۲: پا» روز جدید می‌سازد. علامت / بین دو حرکت یعنی سوپرست و ۱۰+۱۰ یعنی دو حالت.</p>'+
+              '<textarea class="inp" id="b-quick" data-bk="quick" placeholder="'+esc(HELP)+'">'+esc(B.quick)+'</textarea><button type="button" class="btn alt small" data-act="bQuick">افزودن به فرم</button></details>';
+            if(B.msg)h+='<p class="info err">'+esc(B.msg)+'</p>';
+            return h+'<button type="button" class="btn" data-act="bSave">'+(old?'ثبت در بایگانی':'ثبت برنامه')+'</button>';
+          }
+          function backupHtml(){
+            var n=DB.programs.length,nat=!!window.AmirSetNative;
+            var h='<button type="button" class="btn alt small" data-act="back" style="align-self:flex-start">بازگشت</button>'+
+              '<section class="panel"><h2>پشتیبان‌گیری</h2><p class="lead">اگر اپ را حذف یا دوباره نصب کنی، برنامه‌های نوشته‌شده پاک می‌شوند. قبل از آن پشتیبان بگیر و بعداً همین‌جا بازیابی کن.</p>'+
+              '<p class="info">'+(n?fa(n)+' برنامه برای پشتیبان آماده است.':'هنوز برنامه‌ای برای پشتیبان نیست.')+(DB.lastBackup?' آخرین پشتیبان: '+pdate(DB.lastBackup)+'.':'')+'</p><div class="row">'+
+              (nat?'<button type="button" class="btn" data-act="bkSave">ذخیره به‌صورت فایل</button><button type="button" class="btn alt" data-act="bkShare">ارسال برای خودم</button>':'')+
+              '<button type="button" class="btn alt" data-act="bkCopy">کپی متن پشتیبان</button></div>';
+            if(BK.show)h+='<textarea class="inp" id="bk-out" readonly dir="ltr">'+esc(backupText())+'</textarea>';
+            h+='</section><section class="panel"><h2>بازیابی</h2><p class="lead">فایل پشتیبان را انتخاب کن یا متن پشتیبان را اینجا بچسبان. برنامه‌های موجود پاک نمی‌شوند و فقط برنامه‌های تازه اضافه می‌شوند.</p>'+
+              '<div class="row"><button type="button" class="btn alt" data-act="bkPick">انتخاب فایل پشتیبان</button></div>'+
+              '<textarea class="inp" id="bk-text" data-bk="restore" dir="ltr" placeholder="متن پشتیبان را اینجا بچسبان">'+esc(BK.text)+'</textarea>'+
+              '<div class="row"><button type="button" class="btn" data-act="bkRestore">بازیابی</button></div></section>';
+            if(BK.msg)h+='<p class="info'+(BK.ok?' ok':' err')+'">'+esc(BK.msg)+'</p>';
+            return h;
           }
 
           var HELP='روز ۱: سینه و زیربغل\nقفسه سینه دستگاه ۴×۱۰+۱۰\nبالاسینه هالتر / قفسه دمبل ۳×۱۲+۱۰\nپرس سینه دمبل ۴×۸\n\nروز ۲: شانه\nپرس سرشانه دمبل ۳×۱۰';
-          function newHtml(){
-            var D=DRAFT,info=planInfo(D.text);
-            return '<button type="button" class="btn alt small" data-act="back" style="align-self:flex-start">بازگشت</button><section class="panel"><h2>برنامه‌ی جدید</h2>'+
-              '<p class="lead">'+(cur()?'با ساخته شدن برنامه‌ی جدید، برنامه‌ی «'+esc(cur().name)+'» با همه‌ی حرکت‌ها در بایگانی می‌ماند.':'حرکت‌های برنامه‌ات را در کادر پایین بنویس.')+'</p>'+
-              dateHtml('new',D.d)+'<label class="fld">نام برنامه (اختیاری)<input type="text" id="nname" placeholder="'+esc(monthOf(D.d))+'" value="'+esc(D.name)+'"></label>'+
-              '<label class="fld">حرکت‌ها<textarea id="ntext" placeholder="روز ۱: سینه&#10;پرس سینه دمبل ۴×۱۰">'+esc(D.text)+'</textarea></label>'+
-              '<p class="info '+info.cls+'" id="ninfo">'+info.t+'</p>'+(D.msg?'<p class="info err">'+esc(D.msg)+'</p>':'')+
-              '<details><summary>قالب نوشتن برنامه</summary><pre>'+esc(HELP)+'</pre><p class="lead">هر خط یک حرکت است: نام، بعد ست×تکرار. علامت / بین دو حرکت یعنی سوپرست. ۱۰+۱۰ یعنی دو حالت پشت‌سر هم. هر خط «روز N: نام» یک روز جدید شروع می‌کند. استراحت هر حرکت خودکار حدس زده می‌شود و بعداً در حالت ویرایش قابل تغییر است.</p></details>'+
-              '<div class="row"><button type="button" class="btn" data-act="make">ساخت برنامه</button></div></section>';
-          }
-
           function syncDock(){
             var idle=dock.dataset.state==='idle';
             dock.hidden=(view!=='train'&&idle);
@@ -737,8 +962,8 @@ jobs:
             var h=headerHtml();
             if(view==='train')h+=trainHtml();
             else if(view==='archive')h+=archiveHtml();
-            else if(view==='addold')h+=oldHtml();
-            else if(view==='new')h+=newHtml();
+            else if(view==='build')h+=buildHtml();
+            else if(view==='backup')h+=backupHtml();
             app.innerHTML=h;
             syncDock();
           }
@@ -811,7 +1036,7 @@ jobs:
           function newProgram(name,days,created){
             var now=Date.now(),old=cur();
             if(old&&!old.archived)old.archived=created;
-            var np={id:'p'+now,name:name,created:created,archived:null,photos:[],days:days};
+            var np={id:'p'+now,name:name,created:created,archived:null,days:days};
             DB.programs.push(np);DB.activeId=np.id;DB.dayIx=0;
           }
           function go(v){view=v;armed='';window.scrollTo(0,0);render()}
@@ -823,20 +1048,59 @@ jobs:
             if(a==='menu'){menu=!menu;render();return}
             menu=false;
             switch(a){
-              case 'new':DRAFT=freshDraft();go('new');return;
+              case 'new':B=freshB('new');go('build');return;
               case 'archive':go('archive');return;
-              case 'addold':OLD=freshOld();go('addold');return;
-              case 'pickOld':
-                if(OLD.photos.length>=3){OLD.msg='حداکثر سه عکس برای هر برنامه.';render();return}
-                $('pick').click();return;
-              case 'rmOld':OLD.photos.splice(i,1);OLD.msg='';render();return;
-              case 'saveOld':{
-                if(!OLD.photos.length){OLD.msg='حداقل یک عکس انتخاب کن.';render();return}
-                var entry={id:'p'+Date.now(),name:(OLD.name||'').trim()||monthOf(OLD.d),created:toMs(OLD.d),archived:null,photos:OLD.photos.slice(),days:[]};
-                DB.programs.push(entry);
-                if(!save()){DB.programs.pop();OLD.msg='حافظه‌ی گوشی برای این عکس‌ها کافی نیست. عکس کمتر بگذار یا از بایگانی چیزی پاک کن.';render();return}
-                OLD=freshOld();go('archive');return}
-              case 'back':go('train');return;
+              case 'addold':B=freshB('old');go('build');return;
+              case 'backup':BK=freshBK();go('backup');return;
+              case 'back':go(view==='build'&&B.mode==='old'?'archive':'train');return;
+              case 'calToggle':B.cal=B.cal?null:{y:B.d.y,m:B.d.m};render();return;
+              case 'calPrev':if(B.cal){B.cal.m--;if(B.cal.m<1){B.cal.m=12;B.cal.y--}render()}return;
+              case 'calNext':if(B.cal){B.cal.m++;if(B.cal.m>12){B.cal.m=1;B.cal.y++}render()}return;
+              case 'calPick':if(B.cal){B.d={y:B.cal.y,m:B.cal.m,d:+t.dataset.d};B.cal=null;render()}return;
+              case 'calToday':B.d=todayJ();B.cal=null;render();return;
+              case 'bAddDay':B.days.push(blankDay());render();focusId('b'+(B.days.length-1)+'e0-n');return;
+              case 'bDelDay':
+                if(!arm('bd'+t.dataset.di)){render();return}
+                B.days.splice(+t.dataset.di,1);armed='';render();return;
+              case 'bAddEx':{
+                var dd=B.days[+t.dataset.di];dd.items.push(blankEx());render();
+                focusId('b'+t.dataset.di+'e'+(dd.items.length-1)+'-n');return}
+              case 'bDelEx':{
+                var arr=B.days[+t.dataset.di].items;arr.splice(+t.dataset.ei,1);
+                if(!arr.length)arr.push(blankEx());render();return}
+              case 'bAddStage':{
+                var s1=B.days[+t.dataset.di].items[+t.dataset.ei];
+                if(s1.reps.length<3)s1.reps.push('');render();
+                focusId('b'+t.dataset.di+'e'+t.dataset.ei+'-r'+(s1.reps.length-1));return}
+              case 'bDelStage':{
+                var s2=B.days[+t.dataset.di].items[+t.dataset.ei];
+                if(s2.reps.length>1)s2.reps.pop();render();return}
+              case 'bAddSup':{
+                var s3=B.days[+t.dataset.di].items[+t.dataset.ei];
+                s3.sup={n:'',reps:['']};s3.reps=[s3.reps[0]||''];render();
+                focusId('b'+t.dataset.di+'e'+t.dataset.ei+'-sn');return}
+              case 'bDelSup':{
+                B.days[+t.dataset.di].items[+t.dataset.ei].sup=null;render();return}
+              case 'bQuick':quickImport();return;
+              case 'bSave':saveBuild();return;
+              case 'bkCopy':{
+                var txt=backupText();
+                var fin=function(ok){
+                  BK.ok=ok;BK.show=!ok;
+                  BK.msg=ok?'متن پشتیبان کپی شد. آن را جایی نگه دار که حذف اپ پاکش نکند، مثل پیام‌های ذخیره‌شده‌ی تلگرام.':'کپی خودکار انجام نشد. متن زیر را انتخاب و کپی کن.';
+                  if(ok){DB.lastBackup=Date.now();save()}
+                  render();
+                };
+                try{navigator.clipboard.writeText(txt).then(function(){fin(true)},function(){fin(false)})}catch(er){fin(false)}
+                return}
+              case 'bkShare':
+                if(window.AmirSetNative){DB.lastBackup=Date.now();save();window.AmirSetNative.share(backupText())}
+                return;
+              case 'bkSave':
+                if(window.AmirSetNative)window.AmirSetNative.saveFile('AmirSet-backup-'+fileStamp()+'.json',backupText());
+                return;
+              case 'bkPick':$('pick').click();return;
+              case 'bkRestore':doRestore(BK.text);return;
               case 'day':DB.dayIx=i;stopRest();save();render();return;
               case 'mode':DB.mode=t.dataset.m;save();render();return;
               case 'reset':{
@@ -872,13 +1136,6 @@ jobs:
                 items().splice(i,1);armed='';save();render();return;
               case 'up':its=items();if(i>0){var x=its[i-1];its[i-1]=its[i];its[i]=x;save();render()}return;
               case 'down':its=items();if(i<its.length-1){var y=its[i+1];its[i+1]=its[i];its[i]=y;save();render()}return;
-              case 'make':{
-                var days=parsePlan(DRAFT.text);
-                if(!days.length){DRAFT.msg='حداقل یک حرکت لازم است. هر خط را به شکل «نام حرکت ۴×۱۰» بنویس.';render();return}
-                var nm=(DRAFT.name||'').trim()||monthOf(DRAFT.d);
-                newProgram(nm,days,toMs(DRAFT.d));
-                DRAFT=freshDraft();edit=false;stopRest();save();
-                go('train');return}
               case 'activate':{
                 var tgt=null;DB.programs.forEach(function(x){if(x.id===t.dataset.id)tgt=x});
                 if(!tgt)return;
@@ -890,11 +1147,10 @@ jobs:
             }
           });
           app.addEventListener('change',function(e){
-            var el=e.target,f=el.getAttribute('data-f'),dp=el.getAttribute('data-dp');
-            if(dp){
-              var st=dp==='new'?DRAFT.d:OLD.d;
-              st[el.getAttribute('data-part')]=parseInt(el.value,10);fixDay(st);render();return;
-            }
+            var el=e.target,f=el.getAttribute('data-f');
+            var cl=el.getAttribute('data-cal');
+            if(cl&&B.cal){B.cal[cl]=parseInt(el.value,10);render();return}
+            if(el.getAttribute('data-bk'))return;
             if(el.id==='dn'){curDay().name=el.value.trim()||curDay().name;save();render();return}
             if(!f)return;
             var i=+el.getAttribute('data-i'),it=items()[i],v=el.value;
@@ -909,47 +1165,38 @@ jobs:
             save();render();
           });
           app.addEventListener('input',function(e){
-            var el=e.target;
-            if(el.id==='nname'){DRAFT.name=el.value}
-            else if(el.id==='oname'){OLD.name=el.value}
-            else if(el.id==='ntext'){
-              DRAFT.text=el.value;
-              var inf=planInfo(el.value),box=$('ninfo');
-              if(box){box.textContent=inf.t;box.className='info '+inf.cls}
-            }
+            var el=e.target,k=el.getAttribute('data-bk');
+            if(!k)return;
+            var di=+el.getAttribute('data-di'),ei=+el.getAttribute('data-ei'),f=el.getAttribute('data-f'),ri=+el.getAttribute('data-ri');
+            if(k==='top')B.name=el.value;
+            else if(k==='day')B.days[di].name=el.value;
+            else if(k==='ex')B.days[di].items[ei][f]=el.value;
+            else if(k==='rep')B.days[di].items[ei].reps[ri]=el.value;
+            else if(k==='supn')B.days[di].items[ei].sup.n=el.value;
+            else if(k==='suprep')B.days[di].items[ei].sup.reps[0]=el.value;
+            else if(k==='quick')B.quick=el.value;
+            else if(k==='restore')BK.text=el.value;
           });
-
-          function toJpeg(src,maxSide,q){
-            return new Promise(function(res){
-              var im=new Image();
-              im.onload=function(){
-                var w=im.naturalWidth,h=im.naturalHeight,k=Math.min(1,maxSide/Math.max(w,h));
-                var c=document.createElement('canvas');
-                c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));
-                c.getContext('2d').drawImage(im,0,0,c.width,c.height);
-                res(c.toDataURL('image/jpeg',q));
-              };
-              im.onerror=function(){res(null)};
-              im.src=src;
-            });
-          }
           $('pick').addEventListener('change',function(){
-            var files=Array.prototype.slice.call(this.files||[]).slice(0,Math.max(0,3-OLD.photos.length));
-            this.value='';
-            if(!files.length)return;
-            OLD.msg='در حال آماده‌سازی عکس…';if(view==='addold')render();
-            files.reduce(function(p,f){
-              return p.then(function(){
-                var url=URL.createObjectURL(f);
-                return toJpeg(url,1100,0.65).then(function(j){try{URL.revokeObjectURL(url)}catch(e){}if(j)OLD.photos.push(j)});
-              });
-            },Promise.resolve()).then(function(){OLD.msg='';if(view==='addold')render()});
+            var f=this.files&&this.files[0];this.value='';
+            if(!f)return;
+            var r=new FileReader();
+            r.onload=function(){BK.text=String(r.result||'');BK.msg='فایل خوانده شد. حالا «بازیابی» را بزن.';BK.ok=true;if(view==='backup')render()};
+            r.onerror=function(){BK.msg='فایل خوانده نشد.';BK.ok=false;if(view==='backup')render()};
+            r.readAsText(f);
           });
+          window.__native=function(kind,ok){
+            if(kind==='saved'){
+              BK.ok=!!ok;BK.msg=ok?'فایل پشتیبان ذخیره شد.':'ذخیره نشد. دوباره امتحان کن یا از «کپی متن پشتیبان» استفاده کن.';
+              if(ok){DB.lastBackup=Date.now();save()}
+              if(view==='backup')render();
+            }
+          };
 
           window.__back=function(){
             if(menu){menu=false;render();return true}
             if(view==='train')return false;
-            if(view==='addold'){go('archive');return true}
+            if(view==='build'&&B.mode==='old'){go('archive');return true}
             go('train');return true;
           };
 
