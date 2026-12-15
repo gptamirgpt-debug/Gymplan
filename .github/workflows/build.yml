@@ -477,6 +477,11 @@ jobs:
             @keyframes pulse{50%{filter:brightness(1.18)}}
           }
           @media (max-width:380px){.fields{grid-template-columns:1fr 1fr}}
+          .stick{position:sticky;top:0;z-index:4;background:var(--bg);display:flex;flex-direction:column;gap:6px;padding:8px 0;margin:-8px 0 0;box-shadow:0 1px 0 var(--line)}
+          .toast{position:fixed;left:16px;right:16px;bottom:calc(100px + env(safe-area-inset-bottom,0px));z-index:7;max-width:520px;margin-inline:auto;background:var(--ok);color:var(--ok-ink);border-radius:12px;padding:12px 16px;font-weight:700;text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.25);cursor:pointer}
+          html[dir=ltr] .brand{text-align:left}
+          html[dir=ltr] .menu{left:auto;right:0}
+          html[dir=ltr] .menu button,html[dir=ltr] th,html[dir=ltr] td{text-align:left}
           </style>
           </head>
           <body>
@@ -484,6 +489,7 @@ jobs:
 
           <input type="file" id="pick" accept=".json,.txt,application/json,text/plain" hidden>
 
+          <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
           <div class="dock" id="dock" data-state="idle">
             <div class="dock-in">
               <div class="ring">
@@ -510,16 +516,19 @@ jobs:
           'use strict';
 
           /* ---------- helpers ---------- */
+          var LANG='fa';
           var FA='۰۱۲۳۴۵۶۷۸۹';
-          function fa(s){return String(s).replace(/\d/g,function(d){return FA[d]})}
+          function fa(s){return LANG==='en'?String(s):String(s).replace(/\d/g,function(d){return FA[d]})}
+          function Z(f,e){return LANG==='en'?e:f}
           function lat(s){return String(s).replace(/[۰-۹]/g,function(d){return FA.indexOf(d)}).replace(/[٠-٩]/g,function(d){return d.charCodeAt(0)-1632})}
           function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
           function $(id){return document.getElementById(id)}
           function clone(o){return JSON.parse(JSON.stringify(o))}
           function mmss(s){s=Math.max(0,Math.ceil(s));return fa(Math.floor(s/60)+':'+String(s%60).padStart(2,'0'))}
           function pdate(ms,opt){
-            try{return new Intl.DateTimeFormat('fa-IR-u-ca-persian',opt||{day:'numeric',month:'long',year:'numeric'}).format(new Date(ms))}
-            catch(e){return new Date(ms).toLocaleDateString()}
+            var n=new Date(ms),j=g2j(Date.UTC(n.getFullYear(),n.getMonth(),n.getDate(),12));
+            if(opt&&!opt.day)return mon(j.m-1)+' '+fa(j.y);
+            return fa(j.d)+' '+mon(j.m-1)+' '+fa(j.y);
           }
           function monthName(ms){return pdate(ms,{month:'long',year:'numeric'})}
 
@@ -528,19 +537,21 @@ jobs:
           var d0=new Date();
           var today=d0.getFullYear()+'-'+(d0.getMonth()+1)+'-'+d0.getDate();
           function seed(){
-            return {programs:[],activeId:null,dayIx:0,mode:'full',apiKey:'',doneDate:today,done:{}};
+            return {programs:[],activeId:null,dayIx:0,mode:'full',apiKey:'',doneDate:today,done:{},half:{},lang:'',profile:null};
           }
           function load(){
             try{
               var r=JSON.parse(localStorage.getItem(KEY)||'null');
               if(r&&Array.isArray(r.programs)){
-                if(r.doneDate!==today){r.done={};r.doneDate=today}
+                if(r.doneDate!==today){r.done={};r.half={};r.doneDate=today}
+                if(!r.half)r.half={};
                 return r;
               }
             }catch(e){}
             return seed();
           }
           var DB=load();
+          LANG=DB.lang==='en'?'en':'fa';
           function save(){
             try{localStorage.setItem(KEY,JSON.stringify(DB));return true}catch(e){return false}
           }
@@ -587,7 +598,7 @@ jobs:
             String(text||'').split(/\r?\n/).forEach(function(raw){
               var line=lat(raw).replace(/[‌‏‎]/g,function(c){return c==='‌'?'‌':''}).trim();
               if(!line)return;
-              var md=line.match(/^(?:روز\s*\d+|#+)\s*[:：\-–]?\s*(.*)$/);
+              var md=line.match(/^(?:(?:روز|day)\s*\d+|#+)\s*[:：\-–]?\s*(.*)$/i);
               if(md){ensure(md[1].trim());return}
               var q=/[؟?]\s*$/.test(line);
               line=line.replace(/[؟?]\s*$/,'').trim();
@@ -615,12 +626,14 @@ jobs:
           function planInfo(text){
             var d=parsePlan(text),n=0;
             d.forEach(function(x){n+=x.items.length});
-            if(!n)return {t:'هنوز حرکتی خوانده نشد.',cls:''};
-            return {t:fa(d.length)+' روز و '+fa(n)+' حرکت شناسایی شد.',cls:'ok'};
+            if(!n)return {t:Z('هنوز حرکتی خوانده نشد.','No exercises found yet.'),cls:''};
+            return {t:Z(fa(d.length)+' روز و '+fa(n)+' حرکت شناسایی شد.',d.length+' days and '+n+' exercises found.'),cls:'ok'};
           }
 
           /* ---------- Persian dates ---------- */
           var MONTHS=['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
+          var MONTHS_EN=['Farvardin','Ordibehesht','Khordad','Tir','Mordad','Shahrivar','Mehr','Aban','Azar','Dey','Bahman','Esfand'];
+          function mon(i){return LANG==='en'?MONTHS_EN[i]:MONTHS[i]}
           function g2j(ms){
             var o={};
             new Intl.DateTimeFormat('en-u-ca-persian',{year:'numeric',month:'numeric',day:'numeric',timeZone:'UTC'}).formatToParts(new Date(ms)).forEach(function(p){if(p.type!=='literal')o[p.type]=parseInt(p.value,10)});
@@ -644,40 +657,40 @@ jobs:
             return d;
           }
           function todayJ(){var n=new Date();return g2j(Date.UTC(n.getFullYear(),n.getMonth(),n.getDate(),12))}
-          function monthOf(d){return MONTHS[d.m-1]+' '+fa(d.y)}
+          function monthOf(d){return mon(d.m-1)+' '+fa(d.y)}
           function monthLen(y,m){return m<=6?31:(m<=11?30:fixDay({y:y,m:12,d:30}).d)}
           function calHtml(){
             var d=B.d,c=B.cal,i;
-            var h='<div class="fld"><span>تاریخ شروع برنامه</span><button type="button" class="datebtn" id="b-date" data-act="calToggle" aria-expanded="'+(!!c)+'"><span>'+fa(d.d)+' '+MONTHS[d.m-1]+' '+fa(d.y)+'</span><span aria-hidden="true">▾</span></button></div>';
+            var h='<div class="fld"><span>تاریخ شروع برنامه</span><button type="button" class="datebtn" id="b-date" data-act="calToggle" aria-expanded="'+(!!c)+'"><span>'+fa(d.d)+' '+mon(d.m-1)+' '+fa(d.y)+'</span><span aria-hidden="true">▾</span></button></div>';
             if(!c)return h;
             var t=todayJ(),first=(new Date(toMs({y:c.y,m:c.m,d:1})).getUTCDay()+1)%7,len=monthLen(c.y,c.m);
-            h+='<div class="cal"><div class="cal-h"><button type="button" class="x2" data-act="calPrev" aria-label="ماه قبل">›</button>'+
+            h+='<div class="cal"><div class="cal-h"><button type="button" class="x2" data-act="calPrev" aria-label="ماه قبل">'+(LANG==='en'?'‹':'›')+'</button>'+
               '<select class="sel" id="cal-m" data-cal="m" aria-label="ماه">';
-            for(i=1;i<=12;i++)h+='<option value="'+i+'"'+(i===c.m?' selected':'')+'>'+MONTHS[i-1]+'</option>';
+            for(i=1;i<=12;i++)h+='<option value="'+i+'"'+(i===c.m?' selected':'')+'>'+mon(i-1)+'</option>';
             h+='</select><select class="sel" id="cal-y" data-cal="y" aria-label="سال">';
             for(i=t.y+1;i>=1395;i--)h+='<option value="'+i+'"'+(i===c.y?' selected':'')+'>'+fa(i)+'</option>';
-            h+='</select><button type="button" class="x2" data-act="calNext" aria-label="ماه بعد">‹</button></div><div class="cal-g">';
-            ['ش','ی','د','س','چ','پ','ج'].forEach(function(w){h+='<span class="cal-w">'+w+'</span>'});
+            h+='</select><button type="button" class="x2" data-act="calNext" aria-label="ماه بعد">'+(LANG==='en'?'›':'‹')+'</button></div><div class="cal-g">';
+            (LANG==='en'?['S','S','M','T','W','T','F']:['ش','ی','د','س','چ','پ','ج']).forEach(function(w){h+='<span class="cal-w">'+w+'</span>'});
             for(i=0;i<first;i++)h+='<span></span>';
             for(i=1;i<=len;i++){
               var sel=(c.y===d.y&&c.m===d.m&&i===d.d),tod=(c.y===t.y&&c.m===t.m&&i===t.d);
-              h+='<button type="button" class="cal-d'+(sel?' sel':'')+(tod?' tod':'')+'" data-act="calPick" data-d="'+i+'" aria-pressed="'+sel+'" aria-label="'+fa(i)+' '+MONTHS[c.m-1]+'">'+fa(i)+'</button>';
+              h+='<button type="button" class="cal-d'+(sel?' sel':'')+(tod?' tod':'')+'" data-act="calPick" data-d="'+i+'" aria-pressed="'+sel+'" aria-label="'+fa(i)+' '+mon(c.m-1)+'">'+fa(i)+'</button>';
             }
             return h+'</div><div class="row"><button type="button" class="btn alt small" data-act="calToday">امروز</button></div></div>';
           }
 
           /* ---------- state ---------- */
-          var view='train';
+          var view=DB.profile?'train':'onboard';
           var menu=false;
           var edit=false;
           var armed='';
           var armT=0;
           /* ---------- builder state ---------- */
           var ORD=['اول','دوم','سوم','چهارم','پنجم','ششم','هفتم','هشتم','نهم','دهم','یازدهم','دوازدهم'];
-          function dayLabel(i){return 'برنامه روز '+(i<ORD.length?ORD[i]:fa(i+1))}
+          function dayLabel(i){return LANG==='en'?'Day '+(i+1)+' plan':'برنامه روز '+(i<ORD.length?ORD[i]:fa(i+1))}
           function blankEx(){return {n:'',sets:'',reps:[''],rest:'',sup:null}}
           function blankDay(){return {name:'',items:[blankEx()]}}
-          function freshB(mode){return {mode:mode,name:'',d:todayJ(),cal:null,days:[],quick:'',msg:''}}
+          function freshB(mode){return {mode:mode,pid:'',name:'',d:todayJ(),cal:null,days:[],quick:'',msg:''}}
           var B=freshB('new');
           function freshBK(){return {msg:'',ok:true,text:'',show:false}}
           var BK=freshBK();
@@ -687,7 +700,7 @@ jobs:
             var p=cur();
             if(!p||view==='build')return '';
             if(Math.floor((todayMs()-p.created)/86400000)<30)return '';
-            return '<div class="banner" role="status"><span>برنامه‌ی «'+esc(p.name)+'» یک ماهش تمام شده است.</span><button type="button" class="link" data-act="new">برنامه‌ی جدید</button></div>';
+            return '<div class="banner" role="status"><span>'+Z('برنامه‌ی «'+esc(p.name)+'» یک ماهش تمام شده است.','Your plan “'+esc(p.name)+'” is a month old.')+'</span><button type="button" class="link" data-act="new">برنامه‌ی جدید</button></div>';
           }
           function repsOf(arr){return arr.map(function(r){var v=lat(String(r||'')).replace(/[^0-9\-]/g,'');return v||'10'})}
           function buildDays(){
@@ -716,20 +729,47 @@ jobs:
             });
             return days;
           }
+          function formFrom(p){
+            var b=freshB('edit');b.pid=p.id;b.name=p.name;b.d=g2j(p.created);
+            p.days.forEach(function(d){
+              var its=d.items.map(function(it){
+                var parts=String(it.reps).split('+'),x={n:it.n,sets:String(it.sets),reps:parts,rest:String(it.rest),sup:null};
+                if(it.tag==='سوپرست'){var nm=it.n.split('/');x.n=nm[0].trim();x.reps=[parts[0]];x.sup={n:nm.slice(1).join('/').trim(),reps:[parts[1]||parts[0]]}}
+                return x;
+              });
+              b.days.push({name:d.name||'',items:its.length?its:[blankEx()]});
+            });
+            return b;
+          }
+          function clearDone(pid,ix){
+            var pre=pid+'|'+ix+'|';
+            Object.keys(DB.done).forEach(function(k){if(k.indexOf(pre)===0)delete DB.done[k]});
+            if(DB.half)delete DB.half[pid+'|'+ix];
+          }
           function saveBuild(){
             var days=buildDays();
-            if(!days.length){B.msg='یک روز بساز و نام حداقل یک حرکت را بنویس.';render();return}
+            if(!days.length){B.msg=Z('یک روز بساز و نام حداقل یک حرکت را بنویس.','Add a day and write at least one exercise name.');render();return}
             var created=toMs(B.d),nm=(B.name||'').trim()||monthOf(B.d);
             if(B.mode==='old'){
               DB.programs.push({id:'p'+Date.now(),name:nm,created:created,archived:created,days:days});
               save();go('archive');
+            }else if(B.mode==='edit'){
+              var pr=null;DB.programs.forEach(function(x){if(x.id===B.pid)pr=x});
+              if(pr){
+                var od=pr.days,ix;
+                days.forEach(function(d,k){if(JSON.stringify(d)!==JSON.stringify(od[k]))clearDone(pr.id,k)});
+                for(ix=days.length;ix<od.length;ix++)clearDone(pr.id,ix);
+                pr.name=nm;pr.created=created;pr.days=days;
+                if(DB.dayIx>=days.length)DB.dayIx=days.length-1;
+                stopRest();save();go('train');
+              }else{newProgram(nm,days,created);stopRest();save();go('train')}
             }else{
               newProgram(nm,days,created);edit=false;stopRest();save();go('train');
             }
           }
           function quickImport(){
             var days=parsePlan(B.quick);
-            if(!days.length){B.msg='از متن حرکتی خوانده نشد. هر خط را به شکل «نام حرکت ۴×۱۰» بنویس.';render();return}
+            if(!days.length){B.msg=Z('از متن حرکتی خوانده نشد. هر خط را به شکل «نام حرکت ۴×۱۰» بنویس.','No exercises were found in the text. Write each line like “Exercise name 4×10”.');render();return}
             var conv=days.map(function(d){
               return {name:d.name,items:d.items.map(function(it){
                 var parts=String(it.reps).split('+'),x={n:it.n,sets:String(it.sets),reps:parts,rest:String(it.rest),sup:null};
@@ -769,17 +809,133 @@ jobs:
             text=String(text||'');
             var a=text.indexOf('{'),z=text.lastIndexOf('}'),o=null;
             if(a>=0&&z>a){try{o=JSON.parse(text.slice(a,z+1))}catch(e){o=null}}
-            if(!o||o.app!=='AmirSet'||!Array.isArray(o.programs)){BK.msg='این متن پشتیبان AmirSet نیست. کل متن یا فایل پشتیبان را بچسبان.';BK.ok=false;render();return}
+            if(!o||o.app!=='AmirSet'||!Array.isArray(o.programs)){BK.msg=Z('این متن پشتیبان AmirSet نیست. کل متن یا فایل پشتیبان را بچسبان.','This is not an AmirSet backup. Paste the whole backup text or file.');BK.ok=false;render();return}
             var have={},added=0;
             DB.programs.forEach(function(p){have[p.id]=1});
             o.programs.forEach(function(p){var q=cleanProgram(p);if(!q||have[q.id])return;DB.programs.push(q);have[q.id]=1;added++});
             if(!cur()&&o.activeId){DB.programs.forEach(function(p){if(p.id===o.activeId&&p.days.length)DB.activeId=p.id})}
             save();
             BK.text='';BK.ok=true;
-            BK.msg=added?fa(added)+' برنامه بازیابی شد.':'برنامه‌ی تازه‌ای پیدا نشد. همه‌ی برنامه‌های این پشتیبان از قبل در اپ بودند.';
+            BK.msg=added?Z(fa(added)+' برنامه بازیابی شد.',added+(added===1?' plan restored.':' plans restored.')):Z('برنامه‌ی تازه‌ای پیدا نشد. همه‌ی برنامه‌های این پشتیبان از قبل در اپ بودند.','No new plans found. All plans in this backup are already in the app.');
             render();
           }
           var app=$('app');
+
+          /* ---------- profile / onboarding ---------- */
+          function obFrom(){var p=DB.profile||{};return {name:p.name||'',age:p.age||'',height:p.height||'',err:'',edit:!!DB.profile}}
+          var OB=obFrom();
+          function profileHtml(){
+            var h='';
+            if(OB.edit)h+='<button type="button" class="btn alt small" data-act="back" style="align-self:flex-start">بازگشت</button>';
+            h+='<div><div class="brand">AMIRSET</div><h1>'+(OB.edit?Z('پروفایل','Profile'):Z('خوش آمدی','Welcome'))+'</h1></div>';
+            h+='<section class="panel"><h2 lang="en" dir="ltr" data-keep>Language / <span lang="fa" dir="rtl">زبان</span></h2>'+
+              '<div class="seg" role="group" aria-label="Language"><button type="button" data-act="lang" data-l="fa" aria-pressed="'+(LANG==='fa')+'" data-keep>فارسی</button>'+
+              '<button type="button" data-act="lang" data-l="en" aria-pressed="'+(LANG==='en')+'" data-keep>English</button></div></section>';
+            h+='<section class="panel"><p class="lead">'+Z('برای شخصی‌سازی پیام‌ها. این اطلاعات فقط روی همین گوشی می‌ماند.','Used to personalize messages. This stays on this phone only.')+'</p>'+
+              '<label class="fld">'+Z('نام تو','Your name')+'<input class="inp" type="text" id="ob-n" data-bk="ob" data-f="name" maxlength="30" autocomplete="off" value="'+esc(OB.name)+'"></label>'+
+              '<div class="bgrid"><label class="fld">'+Z('سن','Age')+'<input class="inp" type="text" inputmode="numeric" id="ob-a" data-bk="ob" data-f="age" maxlength="3" value="'+esc(fa(OB.age))+'"></label>'+
+              '<label class="fld">'+Z('قد (سانتی‌متر)','Height (cm)')+'<input class="inp" type="text" inputmode="numeric" id="ob-h" data-bk="ob" data-f="height" maxlength="3" value="'+esc(fa(OB.height))+'"></label></div></section>';
+            if(OB.err)h+='<p class="info err">'+esc(OB.err)+'</p>';
+            return h+'<button type="button" class="btn" data-act="obSave">'+(OB.edit?Z('ذخیره','Save'):Z('شروع','Start'))+'</button>';
+          }
+          var toastEl=$('toast'),toastT=0;
+          function toast(msg){toastEl.textContent=msg;toastEl.hidden=false;clearTimeout(toastT);toastT=setTimeout(function(){toastEl.hidden=true},7000)}
+          toastEl.addEventListener('click',function(){toastEl.hidden=true});
+          function halfMsg(){
+            var n=(DB.profile&&DB.profile.name)||'';
+            return LANG==='en'?'Great job'+(n?', '+n:'')+'! You are halfway through your workout. Keep going strong!':'آفرین'+(n?' '+n:'')+'! نصف تمرینت تموم شد. پرقدرت ادامه بده.';
+          }
+
+          /* ---------- English ---------- */
+          var EN_D={
+          'تایمر استراحت':'Rest timer','بعد از تأیید هر ست خودکار شروع می‌شود':'Starts automatically after you confirm each set',
+          'پانزده ثانیه کمتر':'15 seconds less','پانزده ثانیه بیشتر':'15 seconds more','رد کردن':'Skip','باشه':'OK',
+          'تاریخ شروع برنامه':'Plan start date','ماه قبل':'Previous month','ماه':'Month','سال':'Year','ماه بعد':'Next month','امروز':'Today',
+          'برنامه‌ی جدید':'New plan','منو':'Menu','پشتیبان‌گیری و بازیابی':'Backup & restore','پروفایل':'Profile','حذف':'Delete',
+          'هنوز برنامه‌ای نداری':'You have no plan yet',
+          'حرکت‌های برنامه‌ی باشگاهت را تایپ کن. بعد از ساخت برنامه، هر ست یک دکمه دارد و با زدنش تایمر استراحت شروع می‌شود.':'Type in the exercises of your gym plan. Once it is built, every set gets a button, and tapping it starts the rest timer.',
+          'ساخت اولین برنامه':'Create your first plan','روزهای تمرین':'Workout days','افزودن روز':'Add day',
+          'حرکت':'exercises','از':'of','ست':'sets','حدود':'about','دقیقه':'min',
+          'مدت استراحت':'Rest duration','استراحت استاندارد':'Standard rest','فشرده':'Compact','از اول':'Restart','ویرایش':'Edit',
+          'حرکت‌های دارای برچسب «نیاز به تأیید» را باید یک بار چک کنی. با دکمه‌ی ویرایش اصلاحشان کن.':'Check the exercises tagged “Needs review” once. Fix them with the Edit button.',
+          'هر دو حرکت پشت‌سر هم، استراحت فقط بعد از جفت.':'Do both exercises back to back; rest only after the pair.',
+          'حالت‌ها پشت‌سر هم، استراحت بعد از آخرین حالت.':'Do the stages back to back; rest after the last one.',
+          'سوپرست':'Superset','دو حالته':'2 stages','سه حالته':'3 stages','نیاز به تأیید':'Needs review',
+          'استراحت بین ست‌ها':'Rest between sets','نوع حرکت':'Exercise type','استراحت':'Rest',
+          'پرس و اسکات سنگین، حدود ۸ تکرار':'Heavy press and squat, about 8 reps','مرکب با ۱۰ تا ۱۲ تکرار':'Compound, 10 to 12 reps',
+          'سوپرست و حالت‌های ترکیبی':'Supersets and multi-stage exercises','تک‌مفصلی':'Isolation','ساق و شکم':'Calves and abs',
+          'حالت فشرده همه‌ی استراحت‌ها را ۲۵ درصد کوتاه می‌کند. صفحه‌ی گوشی در این برنامه روشن می‌ماند تا زنگ از دست نرود.':'Compact mode shortens every rest by 25%. Your phone screen stays on in this app so you never miss the bell.',
+          'بازگشت':'Back','+ افزودن برنامه‌ی قدیمی':'+ Add an old plan','بایگانی برنامه‌ها':'Plan archive',
+          'هنوز برنامه‌ای در بایگانی نیست. وقتی برنامه‌ی جدید بسازی، برنامه‌ی فعلی اینجا می‌ماند. با دکمه‌ی «+» هم می‌توانی برنامه‌های گذشته را با تاریخ بنویسی.':'No plans in the archive yet. When you create a new plan, the current one stays here. You can also use the “+” button to add past plans with their dates.',
+          'فعال‌سازی':'Activate',
+          'نام حرکت، مثلاً بالاسینه هالتر':'Exercise name, e.g. Barbell incline press','نام حرکت':'Exercise name','تعداد ست':'Sets','تعداد تکرار':'Reps',
+          'تکرار حرکت اول':'Reps, first exercise','تکرار حرکت دوم':'Reps, second exercise','نام حرکت دوم':'Second exercise name',
+          'استراحت (ثانیه)':'Rest (seconds)','خودکار':'Auto','سوپرست با':'Superset with','حذف سوپرست':'Remove superset',
+          '+ سوپرست':'+ Superset','+ حالت':'+ Stage','− حالت':'− Stage','حذف حرکت':'Remove exercise','افزودن حرکت':'+ Add exercise','+ افزودن حرکت':'+ Add exercise',
+          'افزودن برنامه‌ی قدیمی':'Add an old plan','ویرایش برنامه':'Edit plan',
+          'برنامه‌ای که قبلاً داشتی را با تاریخ شروعش بنویس تا در بایگانی بماند.':'Write a plan you had before, with its start date, to keep it in the archive.',
+          'تاریخ شروع را انتخاب کن و روزهای برنامه را یکی‌یکی بنویس.':'Pick the start date and write the plan’s days one by one.',
+          'نام برنامه (اختیاری)':'Plan name (optional)','برای شروع، دکمه‌ی زیر را بزن و برنامه‌ی روز اول را بنویس.':'To start, tap the button below and write the first day’s plan.',
+          'مطمئنی؟':'Sure?','حذف روز':'Delete day','اسم عضله (اختیاری)':'Muscle group (optional)','مثلاً سینه و زیربغل':'e.g. Chest and back',
+          '«+ سوپرست» یعنی دو حرکت پشت‌سر هم بدون استراحت. «+ حالت» برای حرکتی است که چند حالت پشت‌سر هم دارد، مثل ۱۰+۱۰.':'“+ Superset” means two exercises back to back with no rest. “+ Stage” is for an exercise with several stages in a row, like 10+10.',
+          'نوشتن سریع از روی متن':'Quick entry from text',
+          'هر خط یک حرکت: نام و بعد ست×تکرار. خط «روز ۲: پا» روز جدید می‌سازد. علامت / بین دو حرکت یعنی سوپرست و ۱۰+۱۰ یعنی دو حالت.':'One exercise per line: name, then sets×reps. A line like “Day 2: Legs” starts a new day. A / between two exercises means superset, and 10+10 means two stages.',
+          'افزودن به فرم':'Add to form','ثبت در بایگانی':'Save to archive','ثبت برنامه':'Save plan','ذخیره‌ی تغییرات':'Save changes',
+          'پشتیبان‌گیری':'Backup',
+          'اگر اپ را حذف یا دوباره نصب کنی، برنامه‌های نوشته‌شده پاک می‌شوند. قبل از آن پشتیبان بگیر و بعداً همین‌جا بازیابی کن.':'If you uninstall or reinstall the app, your saved plans are erased. Back up first and restore here later.',
+          'ذخیره به‌صورت فایل':'Save as file','ارسال برای خودم':'Send to myself','کپی متن پشتیبان':'Copy backup text','بازیابی':'Restore',
+          'فایل پشتیبان را انتخاب کن یا متن پشتیبان را اینجا بچسبان. برنامه‌های موجود پاک نمی‌شوند و فقط برنامه‌های تازه اضافه می‌شوند.':'Choose a backup file or paste the backup text here. Existing plans are not erased; only new plans are added.',
+          'انتخاب فایل پشتیبان':'Choose backup file','متن پشتیبان را اینجا بچسبان':'Paste the backup text here',
+          'خوش آمدی':'Welcome','نام تو':'Your name','سن':'Age','قد (سانتی‌متر)':'Height (cm)'
+          };
+          var EN_R=[
+          [/^(✓ )?ست (\d+)( انجام شد)?$/,function(m,a,n,d){return (a||'')+'Set '+n+(d?' done':'')}],
+          [/^روز (\d+)(: .*)?$/,function(m,n,r){return 'Day '+n+(r||'')}],
+          [/^استراحت (\d+:\d+)$/,function(m,t){return 'Rest '+t}],
+          [/^بایگانی برنامه‌ها \((\d+)\)$/,function(m,n){return 'Plan archive ('+n+')'}],
+          [/^تکرار حالت (\d+)$/,function(m,n){return 'Reps, stage '+n}],
+          [/^(\S+) تا (\S+)$/,function(m,a,b){return a+' to '+b}]
+          ];
+          function normK(s){return lat(s).replace(/\u200c/g,'').replace(/\s+/g,' ').trim()}
+          var EN_N={};Object.keys(EN_D).forEach(function(k){EN_N[normK(k)]=EN_D[k]});
+          EN_R=EN_R.map(function(r){return [new RegExp(r[0].source.replace(/\u200c/g,''),r[0].flags),r[1]]});
+          function tr(raw){
+            raw=String(raw);
+            if(LANG!=='en')return raw;
+            var dg=raw.replace(/[۰-۹]/g,function(d){return FA.indexOf(d)});
+            if(!/[\u0600-\u06ef\u06fa-\u06ff]/.test(raw))return dg;
+            var k=normK(raw),out=EN_N[k],i;
+            if(out===undefined){
+              for(i=0;i<EN_R.length;i++){var m=k.match(EN_R[i][0]);if(m){out=EN_R[i][1].apply(null,m);break}}
+            }
+            if(out===undefined)return raw;
+            return raw.match(/^\s*/)[0]+out+raw.match(/\s*$/)[0];
+          }
+          function localize(root){
+            if(LANG!=='en')return;
+            var w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,null),n,list=[];
+            while((n=w.nextNode())){
+              var pn=n.parentNode;
+              if(pn&&/^(TEXTAREA|SCRIPT|STYLE)$/.test(pn.nodeName))continue;
+              if(pn&&pn.closest&&pn.closest('[data-keep]'))continue;
+              list.push(n);
+            }
+            list.forEach(function(x){var v=tr(x.nodeValue);if(v!==x.nodeValue)x.nodeValue=v});
+            Array.prototype.forEach.call(root.querySelectorAll('[placeholder],[aria-label],[title]'),function(el){
+              ['placeholder','aria-label','title'].forEach(function(a){
+                if(el.hasAttribute(a)){var v=tr(el.getAttribute(a));if(v!==el.getAttribute(a))el.setAttribute(a,v)}
+              });
+            });
+          }
+          function applyLang(){
+            document.documentElement.lang=LANG;
+            document.documentElement.dir=LANG==='en'?'ltr':'rtl';
+            $('b-m').setAttribute('aria-label',Z('پانزده ثانیه کمتر','15 seconds less'));
+            $('b-p').setAttribute('aria-label',Z('پانزده ثانیه بیشتر','15 seconds more'));
+            $('b-m').textContent=Z('−۱۵','−15');$('b-p').textContent=Z('+۱۵','+15');
+            if(dock.dataset.state==='idle'){$clock.textContent=Z('۰:۰۰','0:00');bx.textContent=Z('رد کردن','Skip');setIdle()}
+            else if(dock.dataset.state==='run')bx.textContent=Z('رد کردن','Skip');
+          }
 
           function arm(k){
             if(armed===k)return true;
@@ -801,7 +957,7 @@ jobs:
             var p=cur(),n=archiveList().length;
             return '<header class="top"><div><div class="brand">AMIRSET</div><h1>'+esc(p?p.name:'AmirSet')+'</h1></div>'+
               '<div class="menuwrap"><button type="button" class="menubtn" data-act="menu" aria-label="منو" aria-expanded="'+menu+'">⋯</button>'+
-              (menu?'<div class="menu" role="menu"><button type="button" role="menuitem" data-act="new">برنامه‌ی جدید</button><button type="button" role="menuitem" data-act="archive">بایگانی برنامه‌ها ('+fa(n)+')</button><button type="button" role="menuitem" data-act="backup">پشتیبان‌گیری و بازیابی</button></div>':'')+
+              (menu?'<div class="menu" role="menu"><button type="button" role="menuitem" data-act="new">برنامه‌ی جدید</button><button type="button" role="menuitem" data-act="archive">بایگانی برنامه‌ها ('+fa(n)+')</button><button type="button" role="menuitem" data-act="backup">پشتیبان‌گیری و بازیابی</button><button type="button" role="menuitem" data-act="profile">پروفایل</button></div>':'')+
               '</div></header>'+bannerHtml();
           }
 
@@ -818,13 +974,13 @@ jobs:
             });
             if(edit)h+='<button type="button" class="tab add" data-act="addDay" aria-label="افزودن روز"><span>+ روز</span></button>';
             h+='</div>';
-            h+='<div class="sumrow"><span><b>'+fa(its.length)+'</b> حرکت</span><span><b>'+fa(done)+'</b> از <b>'+fa(total)+'</b> ست</span><span>حدود <b>'+fa(est(its))+'</b> دقیقه</span></div>';
-            h+='<div class="progress"><i style="width:'+(total?Math.round(done/total*100):0)+'%"></i></div>';
+            h+='<div class="stick"><div class="sumrow"><span><b>'+fa(its.length)+'</b> '+Z('حرکت',its.length===1?'exercise':'exercises')+'</span><span><b>'+fa(done)+'</b> از <b>'+fa(total)+'</b> ست</span><span>حدود <b>'+fa(est(its))+'</b> دقیقه</span></div>';
+            h+='<div class="progress"><i style="width:'+(total?Math.round(done/total*100):0)+'%"></i></div></div>';
             h+='<div class="ctrl"><div class="seg" role="group" aria-label="مدت استراحت">'+
               '<button type="button" data-act="mode" data-m="full" aria-pressed="'+(DB.mode==='full')+'">استراحت استاندارد</button>'+
               '<button type="button" data-act="mode" data-m="fast" aria-pressed="'+(DB.mode==='fast')+'">فشرده</button></div>'+
               '<div class="ctrl-r"><button type="button" class="link" data-act="reset">از اول</button>'+
-              '<button type="button" class="link" data-act="edit" aria-pressed="'+edit+'">'+(edit?'پایان ویرایش':'ویرایش')+'</button></div></div>';
+              '<button type="button" class="link" data-act="edit">ویرایش</button></div></div>';
             if(anyQ)h+='<p class="note">حرکت‌های دارای برچسب «نیاز به تأیید» را باید یک بار چک کنی. با دکمه‌ی ویرایش اصلاحشان کن.</p>';
             if(edit){
               h+='<div class="panel dayedit"><label class="fld">اسم عضله (اختیاری)<input type="text" id="dn" data-act-in="dayname" value="'+esc(curDay().name)+'"></label>'+
@@ -869,10 +1025,10 @@ jobs:
 
           function countInfo(p){
             var n=0,a=[];p.days.forEach(function(d){n+=d.items.length});
-            if(p.days.length)a.push(fa(p.days.length)+' روز، '+fa(n)+' حرکت');
+            if(p.days.length)a.push(Z(fa(p.days.length)+' روز، '+fa(n)+' حرکت',p.days.length+(p.days.length===1?' day, ':' days, ')+n+(n===1?' exercise':' exercises')));
             return a.join('، ');
           }
-          function range(p){return pdate(p.created)+(p.archived&&p.archived!==p.created?' تا '+pdate(p.archived):'')}
+          function range(p){return pdate(p.created)+(p.archived&&p.archived!==p.created?Z(' تا ',' to ')+pdate(p.archived):'')}
 
           function archiveHtml(){
             var arch=archiveList();
@@ -917,9 +1073,9 @@ jobs:
             return h+'</div>';
           }
           function buildHtml(){
-            var old=B.mode==='old',h='<button type="button" class="btn alt small" data-act="back" style="align-self:flex-start">بازگشت</button>';
-            h+='<section class="panel"><h2>'+(old?'افزودن برنامه‌ی قدیمی':'برنامه‌ی جدید')+'</h2><p class="lead">'+
-              (old?'برنامه‌ای که قبلاً داشتی را با تاریخ شروعش بنویس تا در بایگانی بماند.':(cur()?'با ثبت برنامه‌ی جدید، برنامه‌ی «'+esc(cur().name)+'» در بایگانی می‌ماند.':'تاریخ شروع را انتخاب کن و روزهای برنامه را یکی‌یکی بنویس.'))+'</p>'+
+            var old=B.mode==='old',ed=B.mode==='edit',h='<button type="button" class="btn alt small" data-act="back" style="align-self:flex-start">بازگشت</button>';
+            h+='<section class="panel"><h2>'+(old?'افزودن برنامه‌ی قدیمی':(ed?'ویرایش برنامه':'برنامه‌ی جدید'))+'</h2><p class="lead">'+
+              (old?'برنامه‌ای که قبلاً داشتی را با تاریخ شروعش بنویس تا در بایگانی بماند.':(ed?Z('هر چیزی را که لازم است عوض کن و ذخیره کن. تیک‌های ست‌ها فقط برای روزهایی که تغییر کنند پاک می‌شود.','Change whatever you need and save. Set ticks are cleared only for days you change.'):(cur()?Z('با ثبت برنامه‌ی جدید، برنامه‌ی «'+esc(cur().name)+'» در بایگانی می‌ماند.','Saving a new plan keeps “'+esc(cur().name)+'” in the archive.'):'تاریخ شروع را انتخاب کن و روزهای برنامه را یکی‌یکی بنویس.')))+'</p>'+
               calHtml()+'<label class="fld">نام برنامه (اختیاری)<input class="inp" type="text" id="b-name" data-bk="top" placeholder="'+esc(monthOf(B.d))+'" value="'+esc(B.name)+'"></label></section>';
             if(!B.days.length)h+='<p class="lead">برای شروع، دکمه‌ی زیر را بزن و برنامه‌ی روز اول را بنویس.</p>';
             B.days.forEach(function(day,di){
@@ -932,15 +1088,15 @@ jobs:
             h+='<button type="button" class="btn'+(B.days.length?' alt':'')+'" data-act="bAddDay">+ '+dayLabel(B.days.length)+'</button>';
             if(B.days.length)h+='<p class="hint">«+ سوپرست» یعنی دو حرکت پشت‌سر هم بدون استراحت. «+ حالت» برای حرکتی است که چند حالت پشت‌سر هم دارد، مثل ۱۰+۱۰.</p>';
             h+='<details class="panel"><summary>نوشتن سریع از روی متن</summary><p class="lead">هر خط یک حرکت: نام و بعد ست×تکرار. خط «روز ۲: پا» روز جدید می‌سازد. علامت / بین دو حرکت یعنی سوپرست و ۱۰+۱۰ یعنی دو حالت.</p>'+
-              '<textarea class="inp" id="b-quick" data-bk="quick" placeholder="'+esc(HELP)+'">'+esc(B.quick)+'</textarea><button type="button" class="btn alt small" data-act="bQuick">افزودن به فرم</button></details>';
+              '<textarea class="inp" id="b-quick" data-bk="quick" placeholder="'+esc(helpText())+'">'+esc(B.quick)+'</textarea><button type="button" class="btn alt small" data-act="bQuick">افزودن به فرم</button></details>';
             if(B.msg)h+='<p class="info err">'+esc(B.msg)+'</p>';
-            return h+'<button type="button" class="btn" data-act="bSave">'+(old?'ثبت در بایگانی':'ثبت برنامه')+'</button>';
+            return h+'<button type="button" class="btn" data-act="bSave">'+(old?'ثبت در بایگانی':(ed?'ذخیره‌ی تغییرات':'ثبت برنامه'))+'</button>';
           }
           function backupHtml(){
             var n=DB.programs.length,nat=!!window.AmirSetNative;
             var h='<button type="button" class="btn alt small" data-act="back" style="align-self:flex-start">بازگشت</button>'+
               '<section class="panel"><h2>پشتیبان‌گیری</h2><p class="lead">اگر اپ را حذف یا دوباره نصب کنی، برنامه‌های نوشته‌شده پاک می‌شوند. قبل از آن پشتیبان بگیر و بعداً همین‌جا بازیابی کن.</p>'+
-              '<p class="info">'+(n?fa(n)+' برنامه برای پشتیبان آماده است.':'هنوز برنامه‌ای برای پشتیبان نیست.')+(DB.lastBackup?' آخرین پشتیبان: '+pdate(DB.lastBackup)+'.':'')+'</p><div class="row">'+
+              '<p class="info">'+(n?Z(fa(n)+' برنامه برای پشتیبان آماده است.',n+(n===1?' plan is ready to back up.':' plans are ready to back up.')):Z('هنوز برنامه‌ای برای پشتیبان نیست.','No plans to back up yet.'))+(DB.lastBackup?Z(' آخرین پشتیبان: ',' Last backup: ')+pdate(DB.lastBackup)+'.':'')+'</p><div class="row">'+
               (nat?'<button type="button" class="btn" data-act="bkSave">ذخیره به‌صورت فایل</button><button type="button" class="btn alt" data-act="bkShare">ارسال برای خودم</button>':'')+
               '<button type="button" class="btn alt" data-act="bkCopy">کپی متن پشتیبان</button></div>';
             if(BK.show)h+='<textarea class="inp" id="bk-out" readonly dir="ltr">'+esc(backupText())+'</textarea>';
@@ -952,19 +1108,22 @@ jobs:
             return h;
           }
 
-          var HELP='روز ۱: سینه و زیربغل\nقفسه سینه دستگاه ۴×۱۰+۱۰\nبالاسینه هالتر / قفسه دمبل ۳×۱۲+۱۰\nپرس سینه دمبل ۴×۸\n\nروز ۲: شانه\nپرس سرشانه دمبل ۳×۱۰';
+          function helpText(){return LANG==='en'?'Day 1: Chest and back\nMachine chest fly 4×10+10\nBarbell incline press / Dumbbell fly 3×12+10\nDumbbell bench press 4×8\n\nDay 2: Shoulders\nDumbbell shoulder press 3×10':'روز ۱: سینه و زیربغل\nقفسه سینه دستگاه ۴×۱۰+۱۰\nبالاسینه هالتر / قفسه دمبل ۳×۱۲+۱۰\nپرس سینه دمبل ۴×۸\n\nروز ۲: شانه\nپرس سرشانه دمبل ۳×۱۰'}
           function syncDock(){
             var idle=dock.dataset.state==='idle';
             dock.hidden=(view!=='train'&&idle);
           }
 
           function render(){
-            var h=headerHtml();
+            var h='';
+            if(view==='onboard'||view==='profile')h=profileHtml();
+            else h=headerHtml();
             if(view==='train')h+=trainHtml();
             else if(view==='archive')h+=archiveHtml();
             else if(view==='build')h+=buildHtml();
             else if(view==='backup')h+=backupHtml();
             app.innerHTML=h;
+            localize(app);
             syncDock();
           }
 
@@ -993,17 +1152,17 @@ jobs:
           var CIRC=163.36,T=null;
           function setIdle(a,b){
             dock.dataset.state='idle';
-            dt1.textContent=a||'تایمر استراحت';
-            dt2.textContent=b||'بعد از تأیید هر ست خودکار شروع می‌شود';
+            dt1.textContent=a||Z('تایمر استراحت','Rest timer');
+            dt2.textContent=b||Z('بعد از تأیید هر ست خودکار شروع می‌شود','Starts automatically after you confirm each set');
             syncDock();
           }
           function stopRest(a,b){if(T&&T.iv)clearInterval(T.iv);T=null;setIdle(a,b)}
           function startRest(sec,after,next){
             if(T&&T.iv)clearInterval(T.iv);
-            T={end:Date.now()+sec*1000,total:sec,last:0,ringing:false,iv:0,nextText:next?'بعدی: '+next:''};
+            T={end:Date.now()+sec*1000,total:sec,last:0,ringing:false,iv:0,nextText:next?Z('بعدی: ','Next: ')+next:''};
             dock.dataset.state='run';dock.hidden=false;
-            bx.textContent='رد کردن';
-            dt1.textContent='استراحت بعد از '+after;
+            bx.textContent=Z('رد کردن','Skip');
+            dt1.textContent=Z('استراحت بعد از ','Rest after ')+after;
             dt2.textContent=T.nextText;
             T.iv=setInterval(tick,200);tick();
           }
@@ -1022,9 +1181,9 @@ jobs:
             dock.dataset.state='done';dock.hidden=false;
             $clock.textContent=mmss(0);
             arc.style.strokeDashoffset=String(CIRC);
-            dt1.textContent='استراحت تمام شد';
-            dt2.textContent=T.nextText||'ست بعدی را شروع کن';
-            bx.textContent='باشه';
+            dt1.textContent=Z('استراحت تمام شد','Rest is over');
+            dt2.textContent=T.nextText||Z('ست بعدی را شروع کن','Start the next set');
+            bx.textContent=Z('باشه','OK');
             bell();
           }
           $('b-m').addEventListener('click',function(){if(!T||T.ringing)return;T.end-=15000;T.total=Math.max(15,T.total-15);tick()});
@@ -1050,6 +1209,13 @@ jobs:
             switch(a){
               case 'new':B=freshB('new');go('build');return;
               case 'archive':go('archive');return;
+              case 'profile':OB=obFrom();go('profile');return;
+              case 'lang':LANG=t.dataset.l==='en'?'en':'fa';DB.lang=LANG;save();applyLang();render();return;
+              case 'obSave':{
+                var nmv=(OB.name||'').trim();
+                if(!nmv){OB.err=Z('اسمت را بنویس.','Please enter your name.');render();return}
+                DB.profile={name:nmv.slice(0,30),age:OB.age,height:OB.height};DB.lang=LANG;save();
+                go('train');return}
               case 'addold':B=freshB('old');go('build');return;
               case 'backup':BK=freshBK();go('backup');return;
               case 'back':go(view==='build'&&B.mode==='old'?'archive':'train');return;
@@ -1087,7 +1253,7 @@ jobs:
                 var txt=backupText();
                 var fin=function(ok){
                   BK.ok=ok;BK.show=!ok;
-                  BK.msg=ok?'متن پشتیبان کپی شد. آن را جایی نگه دار که حذف اپ پاکش نکند، مثل پیام‌های ذخیره‌شده‌ی تلگرام.':'کپی خودکار انجام نشد. متن زیر را انتخاب و کپی کن.';
+                  BK.msg=ok?Z('متن پشتیبان کپی شد. آن را جایی نگه دار که حذف اپ پاکش نکند، مثل پیام‌های ذخیره‌شده‌ی تلگرام.','Backup text copied. Keep it somewhere the app’s removal cannot erase, like Telegram saved messages.'):Z('کپی خودکار انجام نشد. متن زیر را انتخاب و کپی کن.','Automatic copy failed. Select and copy the text below.');
                   if(ok){DB.lastBackup=Date.now();save()}
                   render();
                 };
@@ -1106,19 +1272,24 @@ jobs:
               case 'reset':{
                 var pre={},pid=cur().id+'|'+DB.dayIx+'|';
                 Object.keys(DB.done).forEach(function(k){if(k.indexOf(pid)!==0)pre[k]=DB.done[k]});
-                DB.done=pre;stopRest();save();render();return}
-              case 'edit':edit=!edit;armed='';render();return;
+                DB.done=pre;if(DB.half)delete DB.half[cur().id+'|'+DB.dayIx];stopRest();save();render();return}
+              case 'edit':B=formFrom(cur());go('build');return;
               case 'set':{
                 var s=+t.dataset.s;its=items();it=its[i];var c=doneOf(i);
                 if(s===c){
                   ensureAudio();
                   DB.done[dkey(i)]=c+1;
                   var lastSet=(c+1)>=it.sets,lastEx=i===its.length-1,next=null;
-                  if(!lastSet)next='ست '+fa(c+2)+' از '+it.n;
+                  if(!lastSet)next=Z('ست '+fa(c+2)+' از '+it.n,'Set '+(c+2)+' of '+it.n);
                   else if(!lastEx)next=its[i+1].n;
-                  if(lastSet&&lastEx)stopRest('تمرین امروز تمام شد','خسته نباشی');
-                  else startRest(restOf(it),'ست '+fa(c+1),next);
+                  if(lastSet&&lastEx)stopRest(Z('تمرین امروز تمام شد','Today’s workout is done'),Z('خسته نباشی','Great work'));
+                  else startRest(restOf(it),Z('ست '+fa(c+1),'set '+(c+1)),next);
+                  var tot=0,dn=0,hk=cur().id+'|'+DB.dayIx,halfNow=false;
+                  its.forEach(function(x,j){tot+=x.sets;dn+=Math.min(x.sets,doneOf(j))});
+                  if(!DB.half)DB.half={};
+                  if(!DB.half[hk]&&dn*2>=tot&&dn<tot){DB.half[hk]=1;halfNow=true}
                   save();render();
+                  if(halfNow)toast(halfMsg());
                 }else if(s<c){DB.done[dkey(i)]=s;stopRest();save();render()}
                 return}
               case 'addDay':{var p=cur();p.days.push({name:'روز جدید',items:[]});DB.dayIx=p.days.length-1;save();render();return}
@@ -1176,18 +1347,19 @@ jobs:
             else if(k==='suprep')B.days[di].items[ei].sup.reps[0]=el.value;
             else if(k==='quick')B.quick=el.value;
             else if(k==='restore')BK.text=el.value;
+            else if(k==='ob'){OB[f]=(f==='name')?el.value:lat(el.value).replace(/\D/g,'').slice(0,3)}
           });
           $('pick').addEventListener('change',function(){
             var f=this.files&&this.files[0];this.value='';
             if(!f)return;
             var r=new FileReader();
-            r.onload=function(){BK.text=String(r.result||'');BK.msg='فایل خوانده شد. حالا «بازیابی» را بزن.';BK.ok=true;if(view==='backup')render()};
-            r.onerror=function(){BK.msg='فایل خوانده نشد.';BK.ok=false;if(view==='backup')render()};
+            r.onload=function(){BK.text=String(r.result||'');BK.msg=Z('فایل خوانده شد. حالا «بازیابی» را بزن.','File read. Now tap “Restore”.');BK.ok=true;if(view==='backup')render()};
+            r.onerror=function(){BK.msg=Z('فایل خوانده نشد.','The file could not be read.');BK.ok=false;if(view==='backup')render()};
             r.readAsText(f);
           });
           window.__native=function(kind,ok){
             if(kind==='saved'){
-              BK.ok=!!ok;BK.msg=ok?'فایل پشتیبان ذخیره شد.':'ذخیره نشد. دوباره امتحان کن یا از «کپی متن پشتیبان» استفاده کن.';
+              BK.ok=!!ok;BK.msg=ok?Z('فایل پشتیبان ذخیره شد.','Backup file saved.'):Z('ذخیره نشد. دوباره امتحان کن یا از «کپی متن پشتیبان» استفاده کن.','Not saved. Try again or use “Copy backup text”.');
               if(ok){DB.lastBackup=Date.now();save()}
               if(view==='backup')render();
             }
@@ -1195,11 +1367,12 @@ jobs:
 
           window.__back=function(){
             if(menu){menu=false;render();return true}
-            if(view==='train')return false;
+            if(view==='train'||view==='onboard')return false;
             if(view==='build'&&B.mode==='old'){go('archive');return true}
             go('train');return true;
           };
 
+          applyLang();
           render();
           setIdle();
           })();
