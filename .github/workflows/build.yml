@@ -482,6 +482,11 @@ jobs:
           html[dir=ltr] .brand{text-align:left}
           html[dir=ltr] .menu{left:auto;right:0}
           html[dir=ltr] .menu button,html[dir=ltr] th,html[dir=ltr] td{text-align:left}
+          .setc{display:flex;flex-direction:column;gap:4px;min-width:0}
+          .kg{width:100%;min-width:0;text-align:center;font:inherit;font-size:13px;padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+          .prev{font-size:12px;color:var(--accent)}
+          .rep-row{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+          .big{font-size:22px;font-weight:800}
           </style>
           </head>
           <body>
@@ -537,14 +542,14 @@ jobs:
           var d0=new Date();
           var today=d0.getFullYear()+'-'+(d0.getMonth()+1)+'-'+d0.getDate();
           function seed(){
-            return {programs:[],activeId:null,dayIx:0,mode:'full',apiKey:'',doneDate:today,done:{},half:{},lang:'',profile:null};
+            return {programs:[],activeId:null,dayIx:0,mode:'full',apiKey:'',doneDate:today,done:{},half:{},lang:'',profile:null,hist:{},sessions:[]};
           }
           function load(){
             try{
               var r=JSON.parse(localStorage.getItem(KEY)||'null');
               if(r&&Array.isArray(r.programs)){
                 if(r.doneDate!==today){r.done={};r.half={};r.doneDate=today}
-                if(!r.half)r.half={};
+                if(!r.half)r.half={};if(!r.hist)r.hist={};if(!r.sessions)r.sessions=[];
                 return r;
               }
             }catch(e){}
@@ -567,6 +572,40 @@ jobs:
           function items(){return curDay().items}
           function dkey(i){return cur().id+'|'+DB.dayIx+'|'+i}
           function doneOf(i){return DB.done[dkey(i)]||0}
+
+          /* ---------- weights + sessions ---------- */
+          function wToday(name){var a=DB.hist[name]||[];for(var i=a.length-1;i>=0;i--)if(a[i].d===today)return a[i];return null}
+          function wPrev(name){
+            var a=DB.hist[name]||[];
+            for(var i=a.length-1;i>=0;i--)if(a[i].d!==today&&a[i].w.some(function(x){return x!==''}))return a[i];
+            return null;
+          }
+          function setKg(i,sIx,v){
+            var it=items()[i],name=it.n;
+            v=lat(v).replace(/[٫,]/g,'.').replace(/[^0-9.]/g,'').slice(0,6);
+            var e=wToday(name);
+            if(!e){if(!v)return;e={d:today,t:Date.now(),w:[],r:0};(DB.hist[name]=DB.hist[name]||[]).push(e);if(DB.hist[name].length>80)DB.hist[name].shift()}
+            while(e.w.length<it.sets)e.w.push('');
+            e.w[sIx]=v;e.t=Date.now();
+            e.r=String(it.reps).split('+').reduce(function(a,x){return a+(parseInt(x,10)||0)},0);
+            save();
+          }
+          function noteSession(tot,dn){
+            var p=cur(),k=today+'|'+p.id+'|'+DB.dayIx,se=null,now=Date.now();
+            DB.sessions.forEach(function(x){if(x.k===k)se=x});
+            if(!se){se={k:k,pn:p.name,ix:DB.dayIx,dn:curDay().name||'',t0:now,t1:now,done:false};DB.sessions.push(se);if(DB.sessions.length>400)DB.sessions.shift()}
+            se.t1=now;if(dn>=tot)se.done=true;
+          }
+          function remMin(its){
+            var sec=0,k=0;
+            its.forEach(function(it,i){
+              var c=Math.min(it.sets,doneOf(i));if(c>=it.sets)return;
+              k++;sec+=(it.sets-c)*(15+35*nparts(it))+Math.max(0,it.sets-1-c)*restOf(it);
+            });
+            sec+=Math.max(0,k-1)*45;
+            return Math.round(sec/60);
+          }
+          function kgList(w){return w.map(function(x){return x===''?'–':fa(x)}).join(Z('، ',', '))}
 
           /* ---------- rest logic ---------- */
           function guessRest(name,reps,tag){
@@ -784,7 +823,7 @@ jobs:
           }
 
           /* ---------- backup ---------- */
-          function backupText(){return JSON.stringify({app:'AmirSet',v:1,date:Date.now(),activeId:DB.activeId,mode:DB.mode,programs:DB.programs})}
+          function backupText(){return JSON.stringify({app:'AmirSet',v:1,date:Date.now(),activeId:DB.activeId,mode:DB.mode,programs:DB.programs,hist:DB.hist,sessions:DB.sessions})}
           function fileStamp(){var j=todayJ();return j.y+'-'+('0'+j.m).slice(-2)+'-'+('0'+j.d).slice(-2)}
           function cleanProgram(p){
             if(!p||!Array.isArray(p.days)||!p.days.length)return null;
@@ -813,6 +852,24 @@ jobs:
             var have={},added=0;
             DB.programs.forEach(function(p){have[p.id]=1});
             o.programs.forEach(function(p){var q=cleanProgram(p);if(!q||have[q.id])return;DB.programs.push(q);have[q.id]=1;added++});
+            if(o.hist&&typeof o.hist==='object'){
+              Object.keys(o.hist).forEach(function(n){
+                var src=o.hist[n];if(!Array.isArray(src))return;
+                var dst=DB.hist[n]=DB.hist[n]||[];
+                src.forEach(function(e){
+                  if(!e||!Array.isArray(e.w)||!e.d)return;
+                  if(dst.some(function(x){return x.d===e.d}))return;
+                  dst.push({d:String(e.d),t:Number(e.t)||0,w:e.w.map(function(x){return String(x).slice(0,6)}),r:Number(e.r)||0});
+                });
+                dst.sort(function(a,b){return a.t-b.t});
+              });
+            }
+            if(Array.isArray(o.sessions)){
+              o.sessions.forEach(function(x){
+                if(!x||!x.k||DB.sessions.some(function(y){return y.k===x.k}))return;
+                DB.sessions.push({k:String(x.k),pn:String(x.pn||''),ix:+x.ix||0,dn:String(x.dn||''),t0:+x.t0||0,t1:+x.t1||0,done:!!x.done});
+              });
+            }
             if(!cur()&&o.activeId){DB.programs.forEach(function(p){if(p.id===o.activeId&&p.days.length)DB.activeId=p.id})}
             save();
             BK.text='';BK.ok=true;
@@ -957,7 +1014,7 @@ jobs:
             var p=cur(),n=archiveList().length;
             return '<header class="top"><div><div class="brand">AMIRSET</div><h1>'+esc(p?p.name:'AmirSet')+'</h1></div>'+
               '<div class="menuwrap"><button type="button" class="menubtn" data-act="menu" aria-label="منو" aria-expanded="'+menu+'">⋯</button>'+
-              (menu?'<div class="menu" role="menu"><button type="button" role="menuitem" data-act="new">برنامه‌ی جدید</button><button type="button" role="menuitem" data-act="archive">بایگانی برنامه‌ها ('+fa(n)+')</button><button type="button" role="menuitem" data-act="backup">پشتیبان‌گیری و بازیابی</button><button type="button" role="menuitem" data-act="profile">پروفایل</button></div>':'')+
+              (menu?'<div class="menu" role="menu"><button type="button" role="menuitem" data-act="new">برنامه‌ی جدید</button><button type="button" role="menuitem" data-act="archive">بایگانی برنامه‌ها ('+fa(n)+')</button><button type="button" role="menuitem" data-act="backup">پشتیبان‌گیری و بازیابی</button><button type="button" role="menuitem" data-act="report">'+Z('گزارش و وزنه‌ها','Report & weights')+'</button><button type="button" role="menuitem" data-act="profile">پروفایل</button></div>':'')+
               '</div></header>'+bannerHtml();
           }
 
@@ -974,7 +1031,7 @@ jobs:
             });
             if(edit)h+='<button type="button" class="tab add" data-act="addDay" aria-label="افزودن روز"><span>+ روز</span></button>';
             h+='</div>';
-            h+='<div class="stick"><div class="sumrow"><span><b>'+fa(its.length)+'</b> '+Z('حرکت',its.length===1?'exercise':'exercises')+'</span><span><b>'+fa(done)+'</b> از <b>'+fa(total)+'</b> ست</span><span>حدود <b>'+fa(est(its))+'</b> دقیقه</span></div>';
+            h+='<div class="stick"><div class="sumrow"><span><b>'+fa(its.length)+'</b> '+Z('حرکت',its.length===1?'exercise':'exercises')+'</span><span><b>'+fa(done)+'</b> از <b>'+fa(total)+'</b> ست</span><span>'+Z('کل حدود ','Total about ')+'<b>'+fa(est(its))+'</b> '+Z('دقیقه','min')+'</span><span>'+Z('مانده حدود ','left about ')+'<b>'+fa(Math.min(remMin(its),est(its)))+'</b> '+Z('دقیقه','min')+'</span></div>';
             h+='<div class="progress"><i style="width:'+(total?Math.round(done/total*100):0)+'%"></i></div></div>';
             h+='<div class="ctrl"><div class="seg" role="group" aria-label="مدت استراحت">'+
               '<button type="button" data-act="mode" data-m="full" aria-pressed="'+(DB.mode==='full')+'">استراحت استاندارد</button>'+
@@ -991,11 +1048,13 @@ jobs:
               var c=doneOf(i),full=c>=it.sets,sets='';
               for(var s=0;s<it.sets;s++){
                 var cls=s<c?'done':(s===c?'next':'');
-                sets+='<button type="button" class="set '+cls+'" data-act="set" data-i="'+i+'" data-s="'+s+'" aria-label="ست '+fa(s+1)+(s<c?' انجام شد':'')+'"><span class="sn">'+(s<c?'✓ ':'')+'ست '+fa(s+1)+'</span><span class="sr">'+repsText(it)+'</span></button>';
+                sets+='<div class="setc"><button type="button" class="set '+cls+'" data-act="set" data-i="'+i+'" data-s="'+s+'" aria-label="ست '+fa(s+1)+(s<c?' انجام شد':'')+'"><span class="sn">'+(s<c?'✓ ':'')+'ست '+fa(s+1)+'</span><span class="sr">'+repsText(it)+'</span></button><input class="kg" type="text" inputmode="decimal" data-kg="1" data-i="'+i+'" data-s="'+s+'" placeholder="'+Z('کیلو','kg')+'" aria-label="'+Z('وزنه ست ','Weight, set ')+fa(s+1)+'" value="'+esc(fa(((wToday(it.n)||{w:[]}).w[s])||''))+'"></div>';
               }
               var hint='';
               if(it.tag==='سوپرست')hint='هر دو حرکت پشت‌سر هم، استراحت فقط بعد از جفت.';
               else if(it.tag==='دو حالته'||it.tag==='سه حالته')hint='حالت‌ها پشت‌سر هم، استراحت بعد از آخرین حالت.';
+              var pv=wPrev(it.n);
+              var pvh=pv?'<p class="prev">'+Z('دفعه‌ی قبل: ','Last time: ')+kgList(pv.w)+Z(' کیلو (',' kg (')+pdate(pv.t)+')</p>':'';
               var f='';
               if(edit){
                 f='<div class="fields">'+
@@ -1009,7 +1068,7 @@ jobs:
               }
               h+='<li class="ex'+(full?' is-done':'')+'"><div class="ex-head"><span class="ex-n">'+fa(i+1)+'</span><div class="ex-title"><h3>'+esc(it.n)+'</h3>'+
                 '<div class="chips">'+(it.tag?'<span class="chip">'+esc(it.tag)+'</span>':'')+'<span class="chip rest">استراحت '+mmss(restOf(it))+'</span>'+(it.q?'<span class="chip q">نیاز به تأیید</span>':'')+'</div></div></div>'+
-                (hint?'<p class="hint">'+hint+'</p>':'')+'<div class="sets">'+sets+'</div>'+f+'</li>';
+                (hint?'<p class="hint">'+hint+'</p>':'')+pvh+'<div class="sets">'+sets+'</div>'+f+'</li>';
             });
             h+='</ol>';
             if(edit)h+='<button type="button" class="btn alt" data-act="addEx">+ افزودن حرکت</button>';
@@ -1092,6 +1151,40 @@ jobs:
             if(B.msg)h+='<p class="info err">'+esc(B.msg)+'</p>';
             return h+'<button type="button" class="btn" data-act="bSave">'+(old?'ثبت در بایگانی':(ed?'ذخیره‌ی تغییرات':'ثبت برنامه'))+'</button>';
           }
+          function reportHtml(){
+            var h='<button type="button" class="btn alt small" data-act="back" style="align-self:flex-start">'+Z('بازگشت','Back')+'</button>';
+            var ses=DB.sessions.filter(function(x){return x.done}),g={},keys=[],tot=0;
+            ses.forEach(function(x){
+              var m=Math.max(1,Math.round((x.t1-x.t0+45000)/60000)),k=x.ix+'|'+x.dn;
+              if(!g[k]){g[k]={ix:x.ix,dn:x.dn,n:0,m:0,best:0};keys.push(k)}
+              g[k].n++;g[k].m+=m;tot+=m;
+            });
+            h+='<section class="panel"><h2>'+Z('زمان تمرین','Workout time')+'</h2>';
+            if(!ses.length)h+='<p class="lead">'+Z('هنوز تمرین کامل‌شده‌ای ثبت نشده. بعد از اولین تمرین کامل، میانگین زمان هر روز اینجا می‌آید.','No completed workout yet. After your first full workout, the average time of each day shows here.')+'</p>';
+            else{
+              h+='<p><span class="big">'+fa(ses.length)+'</span> '+Z('تمرین کامل، میانگین ',(ses.length===1?'full workout, average ':'full workouts, average '))+'<b>'+fa(Math.round(tot/ses.length))+'</b> '+Z('دقیقه','min')+'</p>';
+              keys.sort().forEach(function(k){
+                var x=g[k];
+                h+='<div class="rep-row"><span>'+Z('روز ','Day ')+fa(x.ix+1)+(x.dn?' · '+esc(x.dn):'')+'</span><span>'+fa(x.n)+Z(' بار · میانگین ',(x.n===1?' time · avg ':' times · avg '))+'<b>'+fa(Math.round(x.m/x.n))+'</b> '+Z('دقیقه','min')+'</span></div>';
+              });
+            }
+            h+='</section>';
+            var names=Object.keys(DB.hist).filter(function(n){return DB.hist[n].some(function(e){return e.w.some(function(x){return x!==''})})});
+            var vol=0;
+            h+='<section class="panel"><h2>'+Z('وزنه‌ها','Weights')+'</h2>';
+            if(!names.length)h+='<p class="lead">'+Z('کنار هر ست خانه‌ی «کیلو» را پر کن تا اینجا ثبت شود.','Fill the “kg” box next to each set and it is recorded here.')+'</p>';
+            names.sort().forEach(function(n){
+              var es=DB.hist[n].filter(function(e){return e.w.some(function(x){return x!==''})}),v=0,best=0;
+              es.forEach(function(e){e.w.forEach(function(x){var w=parseFloat(x);if(w>0){v+=w*(e.r||0);if(w>best)best=w}})});
+              vol+=v;
+              var a=es[0],z=es[es.length-1],mx=function(e){return Math.max.apply(null,e.w.map(function(x){return parseFloat(x)||0}))};
+              h+='<details class="daybox"><summary><b>'+esc(n)+'</b><br><span class="muted">'+Z('از ','From ')+fa(mx(a))+Z(' به ',' to ')+fa(mx(z))+Z(' کیلو · سنگین‌ترین ',' kg · heaviest ')+fa(best)+' · '+Z('مجموع ','total ')+fa(Math.round(v))+Z(' کیلو',' kg')+'</span></summary>';
+              es.slice(-8).reverse().forEach(function(e){h+='<div class="rep-row"><span>'+pdate(e.t)+'</span><span>'+kgList(e.w)+'</span></div>'});
+              h+='</details>';
+            });
+            if(names.length)h+='<p class="lead">'+Z('مجموع وزنه‌ی جابه‌جاشده (وزنه × تکرار): ','Total weight lifted (kg × reps): ')+'<b>'+fa(Math.round(vol))+'</b> '+Z('کیلو','kg')+'</p>';
+            return h+'</section>';
+          }
           function backupHtml(){
             var n=DB.programs.length,nat=!!window.AmirSetNative;
             var h='<button type="button" class="btn alt small" data-act="back" style="align-self:flex-start">بازگشت</button>'+
@@ -1122,6 +1215,7 @@ jobs:
             else if(view==='archive')h+=archiveHtml();
             else if(view==='build')h+=buildHtml();
             else if(view==='backup')h+=backupHtml();
+            else if(view==='report')h+=reportHtml();
             app.innerHTML=h;
             localize(app);
             syncDock();
@@ -1209,6 +1303,7 @@ jobs:
             switch(a){
               case 'new':B=freshB('new');go('build');return;
               case 'archive':go('archive');return;
+              case 'report':go('report');return;
               case 'profile':OB=obFrom();go('profile');return;
               case 'lang':LANG=t.dataset.l==='en'?'en':'fa';DB.lang=LANG;save();applyLang();render();return;
               case 'obSave':{
@@ -1286,6 +1381,7 @@ jobs:
                   else startRest(restOf(it),Z('ست '+fa(c+1),'set '+(c+1)),next);
                   var tot=0,dn=0,hk=cur().id+'|'+DB.dayIx,halfNow=false;
                   its.forEach(function(x,j){tot+=x.sets;dn+=Math.min(x.sets,doneOf(j))});
+                  noteSession(tot,dn);
                   if(!DB.half)DB.half={};
                   if(!DB.half[hk]&&dn*2>=tot&&dn<tot){DB.half[hk]=1;halfNow=true}
                   save();render();
@@ -1319,6 +1415,7 @@ jobs:
           });
           app.addEventListener('change',function(e){
             var el=e.target,f=el.getAttribute('data-f');
+            if(el.hasAttribute('data-kg'))return;
             var cl=el.getAttribute('data-cal');
             if(cl&&B.cal){B.cal[cl]=parseInt(el.value,10);render();return}
             if(el.getAttribute('data-bk'))return;
@@ -1337,6 +1434,7 @@ jobs:
           });
           app.addEventListener('input',function(e){
             var el=e.target,k=el.getAttribute('data-bk');
+            if(el.hasAttribute('data-kg')){setKg(+el.getAttribute('data-i'),+el.getAttribute('data-s'),el.value);return}
             if(!k)return;
             var di=+el.getAttribute('data-di'),ei=+el.getAttribute('data-ei'),f=el.getAttribute('data-f'),ri=+el.getAttribute('data-ri');
             if(k==='top')B.name=el.value;
