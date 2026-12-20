@@ -742,7 +742,7 @@ jobs:
           function dayLabel(i){return LANG==='en'?'Day '+(i+1)+' plan':'برنامه روز '+(i<ORD.length?ORD[i]:fa(i+1))}
           function blankEx(){return {n:'',sets:'',reps:[''],rest:'',sup:null}}
           function blankDay(){return {name:'',items:[blankEx()]}}
-          function freshB(mode){return {mode:mode,pid:'',name:'',d:todayJ(),cal:null,days:[],quick:'',msg:''}}
+          function freshB(mode){return {mode:mode,pid:'',only:-1,name:'',d:todayJ(),cal:null,days:[],quick:'',msg:''}}
           var B=freshB('new');
           function freshBK(){return {msg:'',ok:true,text:'',show:false}}
           var BK=freshBK();
@@ -1149,15 +1149,16 @@ jobs:
             h+='<section class="panel"><h2>'+(old?'افزودن برنامه‌ی قدیمی':(ed?'ویرایش برنامه':'برنامه‌ی جدید'))+'</h2><p class="lead">'+
               (old?'برنامه‌ای که قبلاً داشتی را با تاریخ شروعش بنویس تا در بایگانی بماند.':(ed?Z('هر چیزی را که لازم است عوض کن و ذخیره کن. تیک‌های ست‌ها فقط برای روزهایی که تغییر کنند پاک می‌شود.','Change whatever you need and save. Set ticks are cleared only for days you change.'):(cur()?Z('با ثبت برنامه‌ی جدید، برنامه‌ی «'+esc(cur().name)+'» در بایگانی می‌ماند.','Saving a new plan keeps “'+esc(cur().name)+'” in the archive.'):'تاریخ شروع را انتخاب کن و روزهای برنامه را یکی‌یکی بنویس.')))+'</p>'+
               calHtml()+'<label class="fld">نام برنامه (اختیاری)<input class="inp" type="text" id="b-name" data-bk="top" placeholder="'+esc(monthOf(B.d))+'" value="'+esc(B.name)+'"></label></section>';
-            if(!B.days.length)h+='<p class="lead">برای شروع، دکمه‌ی زیر را بزن و برنامه‌ی روز اول را بنویس.</p>';
+            if(!B.days.length&&B.only<0)h+='<p class="lead">برای شروع، دکمه‌ی زیر را بزن و برنامه‌ی روز اول را بنویس.</p>';
             B.days.forEach(function(day,di){
+              if(B.only>=0&&di!==B.only)return;
               h+='<section class="panel"><div class="bday-h"><h2 class="bday-n">'+dayLabel(di)+'</h2>'+
                 '<button type="button" class="link'+(armed==='bd'+di?' danger':'')+'" data-act="bDelDay" data-di="'+di+'">'+(armed==='bd'+di?'مطمئنی؟':'حذف روز')+'</button></div>'+
                 '<label class="fld">اسم عضله (اختیاری)<input class="inp" type="text" id="b'+di+'-n" data-bk="day" data-di="'+di+'" placeholder="مثلاً سینه و زیربغل" value="'+esc(day.name)+'"></label>';
               day.items.forEach(function(it,ei){h+=exHtml(it,di,ei)});
               h+='<button type="button" class="btn alt small" data-act="bAddEx" data-di="'+di+'">+ افزودن حرکت</button></section>';
             });
-            h+='<button type="button" class="btn'+(B.days.length?' alt':'')+'" data-act="bAddDay">+ '+dayLabel(B.days.length)+'</button>';
+            if(B.only<0)h+='<button type="button" class="btn'+(B.days.length?' alt':'')+'" data-act="bAddDay">+ '+dayLabel(B.days.length)+'</button>';
             if(B.days.length)h+='<p class="hint">«+ سوپرست» یعنی دو حرکت پشت‌سر هم بدون استراحت. «+ حالت» برای حرکتی است که چند حالت پشت‌سر هم دارد، مثل ۱۰+۱۰.</p>';
             h+='<details class="panel"><summary>نوشتن سریع از روی متن</summary><p class="lead">هر خط یک حرکت: نام و بعد ست×تکرار. خط «روز ۲: پا» روز جدید می‌سازد. علامت / بین دو حرکت یعنی سوپرست و ۱۰+۱۰ یعنی دو حالت.</p>'+
               '<textarea class="inp" id="b-quick" data-bk="quick" placeholder="'+esc(helpText())+'">'+esc(B.quick)+'</textarea><button type="button" class="btn alt small" data-act="bQuick">افزودن به فرم</button></details>';
@@ -1381,7 +1382,7 @@ jobs:
                 var pre={},pid=cur().id+'|'+DB.dayIx+'|';
                 Object.keys(DB.done).forEach(function(k){if(k.indexOf(pid)!==0)pre[k]=DB.done[k]});
                 DB.done=pre;if(DB.half)delete DB.half[cur().id+'|'+DB.dayIx];stopRest();save();render();return}
-              case 'edit':B=formFrom(cur());go('build');return;
+              case 'edit':B=formFrom(cur());B.only=DB.dayIx;go('build');return;
               case 'set':{
                 var s=+t.dataset.s;its=items();it=its[i];var c=doneOf(i);
                 if(s===c){
