@@ -552,6 +552,9 @@ jobs:
               var r=JSON.parse(localStorage.getItem(KEY)||'null');
               if(r&&Array.isArray(r.programs)){
                 if(r.doneDate!==today){r.done={};r.half={};r.doneDate=today}
+                r.programs.forEach(function(pg){(pg.days||[]).forEach(function(d){(d.items||[]).forEach(function(it){
+                  delete it.q;if(it.tag==='سوپرست'&&String(it.n).indexOf('/')<0)delete it.tag;
+                })})});
                 if(!r.half)r.half={};if(!r.hist)r.hist={};if(!r.sessions)r.sessions=[];
                 return r;
               }
@@ -1051,7 +1054,7 @@ jobs:
               '<button type="button" data-act="mode" data-m="fast" aria-pressed="'+(DB.mode==='fast')+'">فشرده</button></div>'+
               '<div class="ctrl-r"><button type="button" class="link" data-act="reset">از اول</button>'+
               '<button type="button" class="link" data-act="edit">ویرایش</button></div></div>';
-            if(anyQ)h+='<p class="note">حرکت‌های دارای برچسب «نیاز به تأیید» را باید یک بار چک کنی. با دکمه‌ی ویرایش اصلاحشان کن.</p>';
+            if(false&&anyQ)h+='<p class="note">حرکت‌های دارای برچسب «نیاز به تأیید» را باید یک بار چک کنی. با دکمه‌ی ویرایش اصلاحشان کن.</p>';
             if(edit){
               h+='<div class="panel dayedit"><label class="fld">اسم عضله (اختیاری)<input type="text" id="dn" data-act-in="dayname" value="'+esc(curDay().name)+'"></label>'+
                 '<div class="edit-tools"><button type="button" class="btn small '+(armed==='delday'?'danger':'alt')+'" data-act="delDay">'+(armed==='delday'?'برای حذف روز دوباره بزن':'حذف این روز')+'</button></div></div>';
