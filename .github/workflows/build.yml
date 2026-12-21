@@ -596,6 +596,13 @@ jobs:
             e.r=String(it.reps).split('+').reduce(function(a,x){return a+(parseInt(x,10)||0)},0);
             save();
           }
+          function ensureKg(i,sIx){
+            var it=items()[i],e=wToday(it.n);
+            if(!e){e={d:today,t:Date.now(),w:[],r:0};(DB.hist[it.n]=DB.hist[it.n]||[]).push(e);if(DB.hist[it.n].length>80)DB.hist[it.n].shift()}
+            while(e.w.length<it.sets)e.w.push('');
+            if(e.w[sIx]==='')e.w[sIx]='0';
+            e.r=String(it.reps).split('+').reduce(function(a,x){return a+(parseInt(x,10)||0)},0);
+          }
           function noteSession(tot,dn){
             var p=cur(),k=today+'|'+p.id+'|'+DB.dayIx,se=null,now=Date.now();
             DB.sessions.forEach(function(x){if(x.k===k)se=x});
@@ -622,7 +629,7 @@ jobs:
             if(!ft||!f)return 0;
             return Math.max(1,Math.round(f/ft*est(its)));
           }
-          function kgList(w){return w.map(function(x){return x===''?'–':fa(x)}).join(Z('، ',', '))}
+          function kgList(w){return w.map(function(x){return x===''?'–':(x==='0'?Z('خالی','empty'):fa(x))}).join(Z('، ',', '))}
 
           /* ---------- rest logic ---------- */
           function guessRest(name,reps,tag){
@@ -1168,38 +1175,60 @@ jobs:
             if(B.msg)h+='<p class="info err">'+esc(B.msg)+'</p>';
             return h+'<button type="button" class="btn" data-act="bSave">'+(old?'ثبت در بایگانی':(ed?'ذخیره‌ی تغییرات':'ثبت برنامه'))+'</button>';
           }
+          function wLabel(v){return v===0?Z('هالتر خالی','Empty bar'):v+Z(' کیلو',' kg')}
+          function firstSet(e){
+            var x=e.w[0];
+            if(x!==''&&x!==undefined)return parseFloat(x)||0;
+            return e.w.some(function(y){return y!==''})?0:null;
+          }
+          function chartSvg(vals){
+            var W=280,H=56,P=8,mn=Math.min.apply(null,vals),mx=Math.max.apply(null,vals),pts=[];
+            vals.forEach(function(v,i){
+              var x=P+(W-2*P)*(vals.length===1?0.5:i/(vals.length-1));
+              var y=mx===mn?H/2:H-P-(H-2*P)*(v-mn)/(mx-mn);
+              pts.push([x.toFixed(1),y.toFixed(1)]);
+            });
+            return '<svg viewBox="0 0 '+W+' '+H+'" width="100%" height="'+H+'" role="img" aria-label="'+Z('روند وزنه','Weight trend')+'"><polyline fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round" points="'+pts.map(function(q){return q.join(',')}).join(' ')+'"/>'+
+              pts.map(function(q){return '<circle cx="'+q[0]+'" cy="'+q[1]+'" r="3.2" fill="var(--accent)"/>'}).join('')+'</svg>';
+          }
           function reportHtml(){
             var h='<button type="button" class="btn alt small" data-act="back" style="align-self:flex-start">'+Z('بازگشت','Back')+'</button>';
-            var ses=DB.sessions.filter(function(x){return x.done}),g={},keys=[],tot=0;
+            var pr=cur(),start=pr?pr.created:0;
+            h+='<p class="lead">'+Z('از شروع برنامه‌ی فعلی: ','Since the current plan started: ')+(start?pdate(start):'')+'</p>';
+            var ses=DB.sessions.filter(function(x){return x.done&&x.t0>=start}),g={},keys=[],tot=0;
             ses.forEach(function(x){
               var m=Math.max(1,Math.round((x.t1-x.t0+45000)/60000)),k=x.ix+'|'+x.dn;
-              if(!g[k]){g[k]={ix:x.ix,dn:x.dn,n:0,m:0,best:0};keys.push(k)}
+              if(!g[k]){g[k]={ix:x.ix,dn:x.dn,n:0,m:0};keys.push(k)}
               g[k].n++;g[k].m+=m;tot+=m;
             });
             h+='<section class="panel"><h2>'+Z('زمان تمرین','Workout time')+'</h2>';
             if(!ses.length)h+='<p class="lead">'+Z('هنوز تمرین کامل‌شده‌ای ثبت نشده. بعد از اولین تمرین کامل، میانگین زمان هر روز اینجا می‌آید.','No completed workout yet. After your first full workout, the average time of each day shows here.')+'</p>';
             else{
-              h+='<p><span class="big">'+fa(ses.length)+'</span> '+Z('تمرین کامل، میانگین ',(ses.length===1?'full workout, average ':'full workouts, average '))+'<b>'+Math.round(tot/ses.length)+'</b> '+Z('دقیقه','min')+'</p>';
+              h+='<p><span class="big">'+ses.length+'</span> '+Z('تمرین کامل، میانگین ',(ses.length===1?'full workout, average ':'full workouts, average '))+'<b>'+Math.round(tot/ses.length)+'</b> '+Z('دقیقه','min')+'</p>';
               keys.sort().forEach(function(k){
                 var x=g[k];
-                h+='<div class="rep-row"><span>'+Z('روز ','Day ')+fa(x.ix+1)+(x.dn?' · '+esc(x.dn):'')+'</span><span>'+fa(x.n)+Z(' بار · میانگین ',(x.n===1?' time · avg ':' times · avg '))+'<b>'+Math.round(x.m/x.n)+'</b> '+Z('دقیقه','min')+'</span></div>';
+                h+='<div class="rep-row"><span>'+Z('روز ','Day ')+(x.ix+1)+(x.dn?' · '+esc(x.dn):'')+'</span><span>'+x.n+Z(' بار · میانگین ',(x.n===1?' time · avg ':' times · avg '))+'<b>'+Math.round(x.m/x.n)+'</b> '+Z('دقیقه','min')+'</span></div>';
               });
             }
             h+='</section>';
-            var names=Object.keys(DB.hist).filter(function(n){return DB.hist[n].some(function(e){return e.w.some(function(x){return x!==''})})});
-            var vol=0;
-            h+='<section class="panel"><h2>'+Z('وزنه‌ها','Weights')+'</h2>';
-            if(!names.length)h+='<p class="lead">'+Z('کنار هر ست خانه‌ی «کیلو» را پر کن تا اینجا ثبت شود.','Fill the “kg” box next to each set and it is recorded here.')+'</p>';
-            names.sort().forEach(function(n){
-              var es=DB.hist[n].filter(function(e){return e.w.some(function(x){return x!==''})}),v=0,best=0;
+            var rows=[],vol=0;
+            Object.keys(DB.hist).forEach(function(n){
+              var es=DB.hist[n].filter(function(e){return e.t>=start&&firstSet(e)!==null});
+              if(es.length)rows.push([n,es]);
+            });
+            h+='<section class="panel"><h2>'+Z('وزنه‌ها (ست اول)','Weights (first set)')+'</h2>';
+            if(!rows.length)h+='<p class="lead">'+Z('کنار هر ست خانه‌ی «کیلو» را پر کن. خالی یا 0 یعنی هالتر خالی.','Fill the “kg” box next to each set. Empty or 0 means the empty bar.')+'</p>';
+            rows.sort(function(a,b){return a[0]<b[0]?-1:1}).forEach(function(r){
+              var n=r[0],es=r[1],v=0,best=0,vals=es.map(firstSet);
               es.forEach(function(e){e.w.forEach(function(x){var w=parseFloat(x);if(w>0){v+=w*(e.r||0);if(w>best)best=w}})});
               vol+=v;
-              var a=es[0],z=es[es.length-1],mx=function(e){return Math.max.apply(null,e.w.map(function(x){return parseFloat(x)||0}))};
-              h+='<details class="daybox"><summary><b>'+esc(n)+'</b><br><span class="muted">'+Z('از ','From ')+fa(mx(a))+Z(' به ',' to ')+fa(mx(z))+Z(' کیلو · سنگین‌ترین ',' kg · heaviest ')+fa(best)+' · '+Z('مجموع ','total ')+fa(Math.round(v))+Z(' کیلو',' kg')+'</span></summary>';
+              h+='<details class="daybox"><summary><b>'+esc(n)+'</b><br><span class="muted">'+wLabel(vals[0])+' → '+wLabel(vals[vals.length-1])+' · '+es.length+Z(' جلسه',es.length===1?' session':' sessions')+'</span></summary>';
+              h+=chartSvg(vals);
+              h+='<p class="lead">'+Z('سنگین‌ترین ست: ','Heaviest set: ')+wLabel(best)+' · '+Z('مجموع وزنه × تکرار: ','Total weight × reps: ')+Math.round(v)+Z(' کیلو',' kg')+'</p>';
               es.slice(-8).reverse().forEach(function(e){h+='<div class="rep-row"><span>'+pdate(e.t)+'</span><span>'+kgList(e.w)+'</span></div>'});
               h+='</details>';
             });
-            if(names.length)h+='<p class="lead">'+Z('مجموع وزنه‌ی جابه‌جاشده (وزنه × تکرار): ','Total weight lifted (kg × reps): ')+'<b>'+fa(Math.round(vol))+'</b> '+Z('کیلو','kg')+'</p>';
+            if(rows.length)h+='<p class="lead">'+Z('مجموع کل: ','Grand total: ')+'<b>'+Math.round(vol)+'</b> '+Z('کیلو','kg')+'</p>';
             return h+'</section>';
           }
           function backupHtml(){
@@ -1391,6 +1420,7 @@ jobs:
                 if(s===c){
                   ensureAudio();
                   DB.done[dkey(i)]=c+1;
+                  ensureKg(i,c);
                   var lastSet=(c+1)>=it.sets,lastEx=i===its.length-1,next=null;
                   if(!lastSet)next=Z('ست '+fa(c+2)+' از '+it.n,'Set '+(c+2)+' of '+it.n);
                   else if(!lastEx)next=its[i+1].n;
